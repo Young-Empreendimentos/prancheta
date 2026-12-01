@@ -121,6 +121,34 @@ export function modeloSantoAntonioPatrulha() {
   return m
 }
 
+// Modelo semente: Santana do Livramento/RS — loteamento AURORA. Formato por DIREÇÃO CARDEAL (rumo
+// Sudoeste/Noroeste… SEM graus), medida ANTES da confrontação, e trecho no padrão "partindo do ponto X…
+// chega-se ao ponto Y". Sem ângulo interno. A arquiteta ajusta qualquer frase na tela de Modelos.
+export function modeloAuroraLivramento() {
+  const m = novoModeloBase('Santana do Livramento', 'RS')
+  m.id = 'santana-do-livramento-aurora-rs'
+  m.nome = 'Santana do Livramento/RS — AURORA'
+  m.loteamento = 'AURORA'
+  m.municipio = 'Santana do Livramento/RS'
+  m.angulo = 'direcao'                      // rumo cardeal (só a direção, sem graus)
+  const d = m.desc
+  d.sentido = 'horário'
+  d.ordem = 'medida-conf'                   // medida antes da confrontação
+  d.cabecalho = '{unidade} {num}: Um terreno urbano, sem benfeitorias, localizado na cidade de {municipio}, situado na Quadra {quadra} do Loteamento "{loteamento}", com a área superficial de {area}m² ({extenso}), com as seguintes dimensões e confrontações em sentido {sentido}: '
+  d.partida = ''                            // 1º trecho já começa em conectorInicial
+  d.partidaSemMarco = ''
+  d.conectorInicial = 'Partindo do Ponto {from}'
+  d.conector = 'partindo do ponto {from}'
+  d.medidaDir = ', com distância de {dist} m ({distExt}) rumo {card}'
+  d.conf = { rua: 'com frente no alinhamento da {c}', lote: 'confrontando com {art} {c}', area: 'confrontando com a {c}', perimetro: 'confrontando com {c}', wd: 'confrontando com [A DEFINIR]' }
+  d.ate = ', chega-se ao ponto {to}'
+  d.ateFinal = ', chega-se ao ponto inicial da descrição do perímetro'
+  d.sep = '; '
+  d.encerra = ''                            // o fecho (ponto final) vem do fechamento vazio -> "."
+  d.fechamento = ''
+  return m
+}
+
 // substitui {token} por vars[token] (string vazia se ausente)
 export function render(tpl, vars) {
   return String(tpl || '').replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : ''))
@@ -135,6 +163,7 @@ export function listModelos() {
   try { arr = JSON.parse(localStorage.getItem(KEY) || '[]') } catch { arr = [] }
   if (!arr.some(m => m.id === 'alegrete-rs')) arr = [modeloAlegrete(), ...arr]
   if (!arr.some(m => m.id === 'santo-antonio-da-patrulha-rs')) arr = [...arr, modeloSantoAntonioPatrulha()]
+  if (!arr.some(m => m.id === 'santana-do-livramento-aurora-rs')) arr = [...arr, modeloAuroraLivramento()]
   return arr
 }
 export function saveModelo(m) {

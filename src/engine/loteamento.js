@@ -284,11 +284,41 @@ function detectQuadras(lots, texts) {
   lots.forEach((l, i) => { l.quadra = numByRoot[find(i)] })
 }
 
-export function buildLoteamento(model, sources, { lotLayer = 'LOTE', resolutions = {}, numeracao = 'dxf' } = {}) {
+// Detecta a CAMADA dos lotes quando o chamador não informa uma (muitos projetos não usam o nome "LOTE":
+// a Young usa "Y-LOTE", outros "ARQ-LOTES" etc.). DETERMINÍSTICO, sem IA:
+// 1) com rótulos "LOTE nn": a camada com MAIS polígonos que contêm EXATAMENTE 1 rótulo (lote = polígono
+//    pequeno com 1 rótulo; contorno de quadra/gleba engloba vários rótulos → não pontua);
+// 2) sem rótulos: a camada (com polígonos) cujo nome tem o token "LOTE"/"LOTES", ignorando área/cota/texto/quadra/via;
+// 3) por fim, "LOTE" (padrão antigo).
+function detectLotLayer(sources, labels) {
+  const byLayer = {}
+  for (const p of sources.polys) (byLayer[p.layer] = byLayer[p.layer] || []).push(p)
+  const layers = Object.keys(byLayer)
+  if (!layers.length) return 'LOTE'
+  if (labels && labels.length) {
+    let best = null, bestScore = 0
+    for (const L of layers) {
+      let score = 0
+      for (const p of byLayer[L]) {
+        let c = 0
+        for (const t of labels) { if (pip([t.x, t.y], p.verts)) { c++; if (c > 1) break } }
+        if (c === 1) score++
+      }
+      if (score > bestScore) { bestScore = score; best = L }
+    }
+    if (best) return best
+  }
+  const nome = layers.filter(L => /(^|[\s\-_])LOTES?($|[\s\-_])/i.test(L) && !/(AREA|ÁREA|COTA|TEXT|QUADRA|VIA|PASSEIO|MEIO)/i.test(L))
+  if (nome.length) return nome.sort((a, b) => byLayer[b].length - byLayer[a].length)[0]
+  return 'LOTE'
+}
+
+export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resolutions = {}, numeracao = 'dxf' } = {}) {
   const texts = sources.texts
   const numTexts = texts.filter(t => /^\d{1,4}$/.test(t.text))
   const ruaObjs = texts.map(t => { const n = normVia(t.text); return n ? { name: n, x: t.x, y: t.y } : null }).filter(Boolean)
   const labels = texts.filter(t => /^LOTE\s*\d+/i.test(t.text))
+  const lotLayer = lotLayerIn || detectLotLayer(sources, labels)   // autodetecta a camada se não vier do estado
   const streets = [...new Set(ruaObjs.map(r => r.name))].sort()
   // textos livres da planta = candidatos a confrontação de limite (nomes de vizinhos, notas de divisa…);
   // exclui marcos, LOTE/QUADRA, cotas/áreas/azimutes e as vias (já ofertadas à parte)
@@ -502,7 +532,9 @@ export function lotMemorial(lot, { loteamento = '—', municipio = '—', modelo
     const conetorTpl = (k === 0 && d.conectorInicial != null) ? d.conectorInicial : d.conector
     const conetor = render(conetorTpl, { from: sd.from, to: sd.to })   // conector pode usar {from}/{to}
     const conf = confClause(modelo, sd), med = medida(modelo, sd)
-    const bloco = d.ordem === 'medida-conf' ? (med + conf) : (conf + med)   // ordem: medida antes/depois da confrontação
+    // ordem: medida antes/depois da confrontação. Em 'medida-conf' garante 1 espaço entre as partes
+    // (a confrontação não precisa começar com espaço), a menos que já comece com espaço ou pontuação.
+    const bloco = d.ordem === 'medida-conf' ? (med + (conf && !/^[\s,;.]/.test(conf) ? ' ' : '') + conf) : (conf + med)
     s += conetor + bloco + anguloInternoClause(modelo, lot, sd, k, n) + ate
     s += (k === n - 1) ? d.encerra : d.sep
   })
