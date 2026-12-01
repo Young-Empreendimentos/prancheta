@@ -15,6 +15,7 @@ function medida(modelo, sd, perim) {
   const vars = { az: toGMS(sd.az), quad: quad(sd.az), card, rumo: toRumo(sd.az), dist: nb(sd.dist, 2), distExt: distExtenso(sd.dist) }
   if (modelo.angulo === 'rumo') return render(d.medidaRumo, vars)
   if (modelo.angulo === 'ambos') return render(d.medidaAmbos, vars)
+  if (modelo.angulo === 'direcao') return render(d.medidaDir, vars)
   return render(d.medidaAz, vars)
 }
 // cláusula de ângulo interno (só se o modelo definir desc.anguloInterno; nos trechos internos, não em arco)
@@ -495,8 +496,14 @@ export function lotMemorial(lot, { loteamento = '—', municipio = '—', modelo
   s += comMarco ? render(d.partida, { p0: lot.sides[0].from }) : d.partidaSemMarco
   const n = lot.sides.length
   lot.sides.forEach((sd, k) => {
-    const ate = comMarco ? render(d.ate, { to: sd.to }) : d.ateSemMarco
-    s += d.conector + confClause(modelo, sd) + medida(modelo, sd) + anguloInternoClause(modelo, lot, sd, k, n) + ate
+    // 1º trecho pode ter conector próprio (conectorInicial); último pode ter fecho próprio (ateFinal)
+    const ateTpl = (k === n - 1 && d.ateFinal != null) ? d.ateFinal : d.ate
+    const ate = comMarco ? render(ateTpl, { to: sd.to }) : d.ateSemMarco
+    const conetorTpl = (k === 0 && d.conectorInicial != null) ? d.conectorInicial : d.conector
+    const conetor = render(conetorTpl, { from: sd.from, to: sd.to })   // conector pode usar {from}/{to}
+    const conf = confClause(modelo, sd), med = medida(modelo, sd)
+    const bloco = d.ordem === 'medida-conf' ? (med + conf) : (conf + med)   // ordem: medida antes/depois da confrontação
+    s += conetor + bloco + anguloInternoClause(modelo, lot, sd, k, n) + ate
     s += (k === n - 1) ? d.encerra : d.sep
   })
   s += d.fechamento ? (d.sep + render(d.fechamento, { area: nb(lot.area, 2), extenso: areaExtenso(lot.area), fracao })) : '.'

@@ -46,6 +46,8 @@ function descPadrao(tipo = 'loteamento') {
     medidaAz: cond ? ', com azimute de {az} e distância de {dist} m' : ', com azimute de {az}, sentido {quad} e distância de {dist} m',
     medidaRumo: ', com rumo de {rumo} e distância de {dist} m',
     medidaAmbos: ', com azimute de {az} (rumo {rumo}) e distância de {dist} m',
+    medidaDir: ', com distância de {dist} m ({distExt}) rumo {card}',   // só a direção cardeal, sem graus (ex.: "rumo Sudoeste")
+    ordem: 'conf-medida',   // ordem dos trechos: 'conf-medida' (padrão) ou 'medida-conf' (medida antes da confrontação)
     // arco no LOTE (com raio, como no memorial da unidade)
     medidaArco: cond
       ? ', por uma curva de comprimento aproximado de {desenv} m e raio de {raio} m, com azimute de {az} e distância em linha reta de {corda} m'

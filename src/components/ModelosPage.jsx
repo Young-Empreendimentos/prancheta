@@ -144,9 +144,16 @@ export default function ModelosPage({ onClose }) {
             </Field>
             <Field label="Medida angular">
               <select value={draft.angulo} onChange={e => upd({ angulo: e.target.value })}>
-                <option value="azimute">Azimute (22°24'23")</option>
-                <option value="rumo">Rumo / quadrante (NE 22°24'23")</option>
-                <option value="ambos">Ambos</option>
+                <option value="azimute">Azimute (243°48'47")</option>
+                <option value="rumo">Rumo / quadrante (SW 22°24'23")</option>
+                <option value="ambos">Azimute + rumo</option>
+                <option value="direcao">Rumo cardeal, só a direção (Sudoeste, Noroeste…)</option>
+              </select>
+            </Field>
+            <Field label="Ordem do trecho" hint="posição da medida em relação à confrontação">
+              <select value={draft.desc?.ordem || 'conf-medida'} onChange={e => updDesc({ ordem: e.target.value })}>
+                <option value="conf-medida">Confrontação e depois a medida</option>
+                <option value="medida-conf">Medida e depois a confrontação</option>
               </select>
             </Field>
             <Field label="Coordenadas dos vértices" hint="cartórios georreferenciados">
@@ -173,8 +180,12 @@ export default function ModelosPage({ onClose }) {
           </section>
 
           <section className="mod-card wide">
-            <h3>Redação das frases <span className="vars">variáveis: {'{num} {loteamento} {municipio} {quadra} {p0} {to} {c} {az} {quad} {rumo} {dist} {area} {extenso}'}</span></h3>
+            <h3>Redação das frases <span className="vars">variáveis: {'{num} {loteamento} {municipio} {quadra} {p0} {from} {to} {c} {az} {quad} {rumo} {card} {dist} {distExt} {area} {extenso}'}</span></h3>
             <Field label="Cabeçalho do lote"><textarea rows={2} value={d.cabecalho} onChange={e => updDesc({ cabecalho: e.target.value })} /></Field>
+            <div className="mf-row">
+              <Field label="Partida (início)" hint="ex.: Partindo do Ponto {p0}, "><input value={d.partida} onChange={e => updDesc({ partida: e.target.value })} /></Field>
+              <Field label="Conector (cada trecho)" hint="pode usar {from}, ex.: partindo do ponto {from} "><input value={d.conector} onChange={e => updDesc({ conector: e.target.value })} /></Field>
+            </div>
             <div className="mf-row">
               <Field label="Confronta rua"><input value={d.conf.rua} onChange={e => updConf({ rua: e.target.value })} /></Field>
               <Field label="Confronta lote"><input value={d.conf.lote} onChange={e => updConf({ lote: e.target.value })} /></Field>
@@ -186,6 +197,14 @@ export default function ModelosPage({ onClose }) {
             <div className="mf-row">
               <Field label="Medida (azimute)"><input value={d.medidaAz} onChange={e => updDesc({ medidaAz: e.target.value })} /></Field>
               <Field label="Medida (rumo)"><input value={d.medidaRumo} onChange={e => updDesc({ medidaRumo: e.target.value })} /></Field>
+            </div>
+            <div className="mf-row">
+              <Field label="Medida (direção cardeal)" hint="usada quando a medida angular é 'direção'"><input value={d.medidaDir || ''} onChange={e => updDesc({ medidaDir: e.target.value })} /></Field>
+              <Field label="Chega ao ponto (até)" hint="ex.: , chega-se ao ponto {to}"><input value={d.ate} onChange={e => updDesc({ ate: e.target.value })} /></Field>
+            </div>
+            <div className="mf-row">
+              <Field label="Conector do 1º trecho" hint="opcional; vazio = igual ao conector"><input value={d.conectorInicial || ''} onChange={e => updDesc({ conectorInicial: e.target.value })} /></Field>
+              <Field label="Fecho do último trecho" hint="opcional; ex.: , chega-se ao ponto inicial…"><input value={d.ateFinal || ''} onChange={e => updDesc({ ateFinal: e.target.value })} /></Field>
             </div>
             <Field label="Fechamento"><input value={d.fechamento} onChange={e => updDesc({ fechamento: e.target.value })} /></Field>
           </section>
