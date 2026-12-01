@@ -398,7 +398,18 @@ export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resoluti
   // deduplica por nome (contorno + hachura da mesma via/quadra) mantendo o de maior área.
   const dedupNome = arr => { const mp = new Map(); for (const o of arr) { const a = areaWithArcs(o.verts, o.bulges || []); const e = mp.get(o.nome); if (!e || a > e.a) mp.set(o.nome, { o, a }) } return [...mp.values()].map(x => x.o) }
   let quadraPolis = []   // quarteirões nomeados — construídos ADIANTE, após a detecção de quadras (precisa de lot.quadra)
-  let ruaPolis = dedupNome(sources.polys.filter(p => /rua|vi[áa]rio/i.test(p.layer)).map(p => {
+  // RUAS como polígono (p/ o memorial de cada rua): (a) na camada de arruamento/viário, OU (b) por GEOMETRIA
+  // (robusto ao nome da camada — muita gente desenha a rua na camada da quadra): polígono que NÃO é lote nem
+  // quadra (não contém nenhum centroide de lote) nem área, e tem um texto de via DENTRO dele. Nomeia pela etiqueta.
+  const lotCs = lots.map(l => centroid(l.verts))
+  const areaVset = new Set(areaObjs.map(a => a.verts))
+  let ruaPolis = dedupNome(sources.polys.filter(p => {
+    if (p.layer === lotLayer || areaVset.has(p.verts)) return false
+    if (areaWithArcs(p.verts, p.bulges || []) < 30) return false
+    if (lotCs.some(c => pip(c, p.verts))) return false                  // contém lote ⇒ quadra/gleba, não rua
+    if (/rua|vi[áa]rio|arruament/i.test(p.layer)) return true           // camada de via
+    return texts.some(t => normVia(t.text) && pip([t.x, t.y], p.verts)) // ou tem nome de via DENTRO (qualquer camada)
+  }).map(p => {
     const C = centroid(p.verts)
     let t = texts.find(x => normVia(x.text) && pip([x.x, x.y], p.verts))
     if (!t) { let bd = 1e18; for (const x of texts) { if (!normVia(x.text)) continue; const dd = Math.hypot(x.x - C[0], x.y - C[1]); if (dd < bd) { bd = dd; t = x } } }
