@@ -398,7 +398,7 @@ export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resoluti
   // deduplica por nome (contorno + hachura da mesma via/quadra) mantendo o de maior área.
   const dedupNome = arr => { const mp = new Map(); for (const o of arr) { const a = areaWithArcs(o.verts, o.bulges || []); const e = mp.get(o.nome); if (!e || a > e.a) mp.set(o.nome, { o, a }) } return [...mp.values()].map(x => x.o) }
   let quadraPolis = []   // quarteirões nomeados — construídos ADIANTE, após a detecção de quadras (precisa de lot.quadra)
-  const ruaPolis = dedupNome(sources.polys.filter(p => /rua|vi[áa]rio/i.test(p.layer)).map(p => {
+  let ruaPolis = dedupNome(sources.polys.filter(p => /rua|vi[áa]rio/i.test(p.layer)).map(p => {
     const C = centroid(p.verts)
     let t = texts.find(x => normVia(x.text) && pip([x.x, x.y], p.verts))
     if (!t) { let bd = 1e18; for (const x of texts) { if (!normVia(x.text)) continue; const dd = Math.hypot(x.x - C[0], x.y - C[1]); if (dd < bd) { bd = dd; t = x } } }
@@ -416,6 +416,9 @@ export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resoluti
   const glebaEdges = glebaP ? glebaP.verts.map((v, i) => [v, glebaP.verts[(i + 1) % glebaP.verts.length]]) : []
   // marca cada via como interna (rótulo dentro da gleba = via do loteamento) ou externa (pré-existente)
   if (glebaP) ruaObjs.forEach(r => { r.inside = pip([r.x, r.y], glebaP.verts) })
+  // SÓ as ruas INTERNAS (polígono dentro da gleba) entram no memorial das ruas — ruas externas/pré-existentes
+  // (ex.: a que o loteamento só margeia) NÃO são descritas. (decisão da Elen: "não considerar ruas de fora")
+  if (glebaP) ruaPolis = ruaPolis.filter(r => pip(centroid(r.verts), glebaP.verts))
 
   // vizinhos com matrícula: textos da planta que descrevem um confrontante já matriculado (ex.: "Loteamento X - Mat. 52.037")
   // no LIMITE do loteamento, quando há um desses à frente do lado, copiamos o texto como confrontação (nunca a rua).
