@@ -118,7 +118,9 @@ function guessStreet(a, b, C, ruaObjs) {
     const sc = out + Math.abs(lat) * 0.25
     if (r.inside) { if (sc < sIn) { sIn = sc; bIn = r } } else if (sc < sOut) { sOut = sc; bOut = r }
   }
-  return bIn ? bIn.name : (bOut ? bOut.name : null)
+  // com a gleba conhecida, NUNCA nomeia rua de fora (pedido da Elen) — a via interna vence; sem gleba, usa o fallback externo
+  const temGleba = ruaObjs.some(r => r.inside !== undefined)
+  return bIn ? bIn.name : (temGleba ? null : (bOut ? bOut.name : null))
 }
 // texto mais próximo À FRENTE do lado (normal para fora), dentro de `cap` m — genérico (vizinho/confrontante externo)
 function frenteTexto(a, b, C, objs, cap) {
@@ -665,8 +667,10 @@ function perimetroMemorial(vs0, bg0, state, modelo, intro, area, selfNome) {
   const segs = simplificaPerimetro(vs, bg)
   const confDe = (a, b) => {
     const externa = gE.some(e => segOverlap(a, b, e[0], e[1]) > 0.8)
-    if (externa) return (viz.length ? frenteTexto(a, b, C, viz, 220) : null) || nomeDe(a, b) || '[a definir]'
-    return nomeDe(a, b) || guessStreet(a, b, C, state.ruaObjs) || (viz.length ? frenteTexto(a, b, C, viz, 160) : null) || '[a definir]'
+    let c = externa ? ((viz.length ? frenteTexto(a, b, C, viz, 220) : null) || nomeDe(a, b) || '[a definir]')
+                    : (nomeDe(a, b) || guessStreet(a, b, C, state.ruaObjs) || (viz.length ? frenteTexto(a, b, C, viz, 160) : null) || '[a definir]')
+    if (c === selfNome) c = '[a definir]'   // a rua/área não confronta consigo mesma (o guessStreet pode achar o próprio rótulo)
+    return c
   }
   segs.forEach(g => { g.conf = confDe(vs[g.from], vs[g.to]) })
   const distintos = [...new Set(segs.map(g => g.conf).filter(c => c !== '[a definir]'))]
