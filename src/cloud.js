@@ -35,8 +35,22 @@ export async function carregarProjeto(id) {
     const dl = await supabase.storage.from(BUCKET).download(data.dxf_path)
     if (!dl.error && dl.data) dxfRaw = await dl.data.text()
   }
-  return { ...data, dxfRaw }
+  // DXF complementar (ruas/áreas desenhadas à parte), se houver — caminho guardado em dados.dxfExtraPath
+  let dxfExtraRaw = ''
+  const ep = data.dados && data.dados.dxfExtraPath
+  if (ep) { const dl = await supabase.storage.from(BUCKET).download(ep); if (!dl.error && dl.data) dxfExtraRaw = await dl.data.text() }
+  return { ...data, dxfRaw, dxfExtraRaw }
 }
+
+// sobe um DXF COMPLEMENTAR (ruas/áreas) do projeto e devolve o caminho no Storage (p/ guardar em dados.dxfExtraPath)
+export async function anexarDxfExtra(id, raw) {
+  const { data: u } = await supabase.auth.getUser()
+  const path = `${u?.user?.id}/${id}-extra.dxf`
+  const up = await supabase.storage.from(BUCKET).upload(path, new Blob([raw], { type: 'application/dxf' }), { upsert: true })
+  if (up.error) throw up.error
+  return path
+}
+export async function removerDxfExtra(path) { if (path) await supabase.storage.from(BUCKET).remove([path]) }
 
 // salva metadados/edições (a cada alteração). NÃO re-sobe o DXF (ele não muda depois de aberto).
 export async function salvarProjeto(id, patch) {

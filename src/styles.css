@@ -153,6 +153,11 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-ui);
 .ptop{padding:12px 14px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:10px}
 .fileline{font-family:var(--font-mono);font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fileline .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:0 0 auto}
+.extraline{font-family:var(--font-mono);font-size:11px;color:var(--muted);display:flex;align-items:center;gap:6px;margin-top:6px;flex-wrap:wrap}
+.extraline .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:0 0 auto}
+.extraline b{color:var(--text);font-weight:600}
+.linkbtn{appearance:none;background:none;border:0;padding:0;cursor:pointer;color:var(--accent);font:inherit;text-decoration:underline;text-underline-offset:2px}
+.linkbtn:hover{opacity:.8}
 .kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .kpi{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);padding:9px 11px}
 .kpi .v{font-family:var(--font-mono);font-size:18px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
