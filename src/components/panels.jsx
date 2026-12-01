@@ -1,9 +1,31 @@
 import { useMemo, useState } from 'react'
-import { computeQuadroAreas, buildGleba, glebaMemorial, areaMemorial } from '../engine/loteamento.js'
+import { computeQuadroAreas, buildGleba, glebaMemorial, areaMemorial, ruasMemoriais } from '../engine/loteamento.js'
 import { areaWithArcs, toGMS } from '../engine/geometry.js'
 import { nb } from '../engine/extenso.js'
 
 const pct = (x, g) => g > 0 ? (x / g * 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%' : '—'
+
+// bloco de memorial EDITÁVEL: mostra o texto gerado; a arquiteta pode editar à mão e fica salvo no projeto
+// (chave kid). "↺ automático" descarta a edição e volta ao texto gerado. Sem setTexto, fica só leitura.
+export function EditableMemo({ label, kid, auto, textos, setTexto }) {
+  const override = textos ? textos[kid] : undefined
+  const edited = override != null
+  const val = edited ? override : (auto || '')
+  const rows = Math.min(30, Math.max(3, Math.ceil(val.length / 90)))
+  if (!setTexto) return <div className="memo"><div className="mh"><span>{label}</span></div><div className="mt">{val}</div></div>
+  return (
+    <div className="memo">
+      <div className="mh">
+        <span>{label}</span>
+        {edited
+          ? <button className="btn ghost sm" onClick={() => setTexto(kid, null)} title="Descartar a edição e voltar ao texto gerado automaticamente">↺ automático</button>
+          : <span className="autotag" title="Texto gerado automaticamente — edite abaixo se quiser">auto</span>}
+      </div>
+      <textarea className="memo-edit" value={val} rows={rows} spellCheck={false}
+        onChange={e => setTexto(kid, e.target.value)} placeholder="Texto do memorial…" />
+    </div>
+  )
+}
 
 export function QuadroAreasPanel({ state, tipo = 'loteamento' }) {
   const q = useMemo(() => computeQuadroAreas(state), [state])
@@ -42,7 +64,7 @@ export function QuadroAreasPanel({ state, tipo = 'loteamento' }) {
   )
 }
 
-export function GlebaPanel({ state, opts, conf, setConf }) {
+export function GlebaPanel({ state, opts, conf, setConf, textos, setTexto }) {
   const gleba = useMemo(() => buildGleba(state), [state])
   if (!gleba) return <p className="note">Não identifiquei o polígono da gleba (perímetro do loteamento).</p>
   const memo = glebaMemorial(gleba, conf, opts)
@@ -62,23 +84,28 @@ export function GlebaPanel({ state, opts, conf, setConf }) {
           </tbody>
         </table>
       </div>
-      <div className="memo"><div className="mh"><span>Texto do memorial da gleba</span></div><div className="mt">{memo}</div></div>
+      <EditableMemo label="Texto do memorial da gleba" kid="gleba" auto={memo} textos={textos} setTexto={setTexto} />
     </div>
   )
 }
 
-export function ViasAreasPanel({ state, opts }) {
+export function ViasAreasPanel({ state, opts, textos, setTexto }) {
   const q = useMemo(() => computeQuadroAreas(state), [state])
   const vias = q.gleba - q.lotes - q.verde - q.inst
+  const ruas = useMemo(() => ruasMemoriais(state, opts), [state, opts])
   const mems = useMemo(() => state.areaObjs.map(ar => areaMemorial(ar, state, opts)), [state, opts])
   return (
     <div>
-      <h4>Sistema viário</h4>
-      <p className="note">Área destinada ao sistema viário: <b>{nb(vias, 2)} m²</b> ({pct(vias, q.gleba)} da gleba). As ruas não são polígonos fechados no desenho — o viário entra pela área (ver Quadro de áreas). O memorial de perímetro de cada rua exigiria um polígono fechado por via no CAD.</p>
+      <h4>Ruas / sistema viário ({ruas.length})</h4>
+      <p className="note">Cada rua é descrita como memorial de perímetro ("partindo do ponto X … chega-se ao ponto Y"), com os <b>marcos numerados de 1 a N</b> percorrendo todas as quadras, ruas e áreas — os lotes não entram nessa numeração. Exige a rua desenhada como <b>polígono fechado</b> numa camada tipo RUA/ARRUAMENTO. Área total do viário: <b>{nb(vias, 2)} m²</b> ({pct(vias, q.gleba)} da gleba).</p>
+      {!ruas.length && <p className="note warn">Nenhuma rua como polígono fechado foi encontrada no DXF. Desenhe cada rua como polilinha fechada (camada RUA/ARRUAMENTO) para gerar o memorial de cada uma.</p>}
+      {ruas.map((m, i) => (
+        <EditableMemo key={'r' + i} label={m.nome + ' · ' + nb(m.area, 2) + ' m²'} kid={'rua:' + m.nome} auto={m.text} textos={textos} setTexto={setTexto} />
+      ))}
       <h4>Áreas verdes e institucional ({mems.length})</h4>
       {!mems.length && <p className="note">Nenhum polígono "ÁREA ..." encontrado.</p>}
       {mems.map((m, i) => (
-        <div className="memo" key={i}><div className="mh"><span>{m.nome} · {nb(m.area, 2)} m²</span></div><div className="mt">{m.text}</div></div>
+        <EditableMemo key={'a' + i} label={m.nome + ' · ' + nb(m.area, 2) + ' m²'} kid={'area:' + m.nome} auto={m.text} textos={textos} setTexto={setTexto} />
       ))}
     </div>
   )

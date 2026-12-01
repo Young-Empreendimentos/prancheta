@@ -3,7 +3,7 @@ import {
   Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
   WidthType, AlignmentType, BorderStyle,
 } from 'docx'
-import { lotMemorial, computeQuadroAreas, buildGleba, glebaMemorial, areaMemorial, condominioSecoes } from '../engine/loteamento.js'
+import { lotMemorial, computeQuadroAreas, buildGleba, glebaMemorial, areaMemorial, ruasMemoriais, condominioSecoes } from '../engine/loteamento.js'
 import { nb, areaExtenso } from '../engine/extenso.js'
 import { modeloAlegrete, render } from '../models/modelo.js'
 
@@ -76,6 +76,8 @@ export function buildMemoriaisDoc(state, opts) {
   const sec = modelo.secoes || { lotes: true, gleba: true, publicas: true, quadro: true }
   const fmt = { font: modelo.word.fonte, size: modelo.word.tamanhoPt * 2 }
   const mopts = { ...opts, modelo }
+  // texto editado à mão (opts.textos[chave]) tem prioridade sobre o gerado automaticamente
+  const txt = (kid, auto) => (opts.textos && opts.textos[kid] != null) ? opts.textos[kid] : auto
   const cond = modelo.tipo === 'condominio'
   const children = []
   children.push(title(modelo.word.titulo || 'MEMORIAL DESCRITIVO', fmt))
@@ -96,7 +98,7 @@ export function buildMemoriaisDoc(state, opts) {
     if (sec.lotes) {
       children.push(quadraHead('4. DESCRIÇÃO DOS LOTES', fmt))
       let curQ = null
-      for (const lot of state.lots) { if (lot.quadra !== curQ) { curQ = lot.quadra; children.push(quadraHead('QUADRA ' + curQ, fmt)) } children.push(memorialPar(lotMemorial(lot, mopts), fmt)) }
+      for (const lot of state.lots) { if (lot.quadra !== curQ) { curQ = lot.quadra; children.push(quadraHead('QUADRA ' + curQ, fmt)) } children.push(memorialPar(txt('lote:' + lot.quadra + '-' + lot.num, lotMemorial(lot, mopts)), fmt)) }
     }
     const cidade = (municipio.split('/')[0] || municipio).trim()
     children.push(new Paragraph({ spacing: { before: 360 }, children: [new TextRun({ text: `${cidade}, ${dd.data || '[data]'}.`, font: fmt.font, size: fmt.size })] }))
@@ -108,16 +110,20 @@ export function buildMemoriaisDoc(state, opts) {
     children.push(paraC(dd.titulo || 'Arquiteta e Urbanista', fmt))
     children.push(paraC('CAU: ' + (dd.cau || '[CAU]'), fmt))
   } else {
-    // LOTEAMENTO — como já era (quadro + gleba + áreas públicas + lotes)
+    // LOTEAMENTO — quadro + gleba + RUAS + áreas públicas + lotes. Texto editado à mão (txt) tem prioridade.
     children.push(paraC(`Loteamento ${loteamento} — ${municipio}`, fmt, true))
     if (sec.quadro) { children.push(quadraHead('QUADRO DE ÁREAS', fmt)); children.push(quadroAreasTable(computeQuadroAreas(state), fmt, modelo.tipo)) }
-    if (sec.gleba) { const gleba = buildGleba(state); if (gleba) { children.push(quadraHead('MEMORIAL DA GLEBA', fmt)); children.push(memorialPar(glebaMemorial(gleba, opts.glebaConf || {}, mopts), fmt)) } }
-    if (sec.publicas && state.areaObjs.length) { children.push(quadraHead('ÁREAS PÚBLICAS', fmt)); for (const ar of state.areaObjs) children.push(memorialPar(areaMemorial(ar, state, mopts).text, fmt)) }
+    if (sec.gleba) { const gleba = buildGleba(state); if (gleba) { children.push(quadraHead('MEMORIAL DA GLEBA', fmt)); children.push(memorialPar(txt('gleba', glebaMemorial(gleba, opts.glebaConf || {}, mopts)), fmt)) } }
+    if (sec.publicas) {
+      const ruas = ruasMemoriais(state, mopts)
+      if (ruas.length) { children.push(quadraHead('MEMORIAL DAS RUAS', fmt)); for (const r of ruas) children.push(memorialPar(txt('rua:' + r.nome, r.text), fmt)) }
+      if (state.areaObjs.length) { children.push(quadraHead('ÁREAS PÚBLICAS', fmt)); for (const ar of state.areaObjs) { const am = areaMemorial(ar, state, mopts); children.push(memorialPar(txt('area:' + am.nome, am.text), fmt)) } }
+    }
     if (sec.lotes) {
       children.push(new Paragraph({ spacing: { before: 120 }, children: [] }))
       children.push(quadraHead('MEMORIAIS DOS LOTES', fmt))
       let curQ = null
-      for (const lot of state.lots) { if (lot.quadra !== curQ) { curQ = lot.quadra; children.push(quadraHead('Quadra ' + String(curQ).padStart(2, '0'), fmt)) } children.push(memorialPar(lotMemorial(lot, mopts), fmt)) }
+      for (const lot of state.lots) { if (lot.quadra !== curQ) { curQ = lot.quadra; children.push(quadraHead('Quadra ' + String(curQ).padStart(2, '0'), fmt)) } children.push(memorialPar(txt('lote:' + lot.quadra + '-' + lot.num, lotMemorial(lot, mopts)), fmt)) }
     }
   }
 

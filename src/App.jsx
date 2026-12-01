@@ -11,7 +11,7 @@ import MarcosPage from './components/MarcosPage.jsx'
 import Login from './components/Login.jsx'
 import ProjetosPage from './components/ProjetosPage.jsx'
 import { listModelos, getModelo, saveModelo } from './models/modelo.js'
-import { QuadroAreasPanel, GlebaPanel, ViasAreasPanel, ConferenciaPanel } from './components/panels.jsx'
+import { QuadroAreasPanel, GlebaPanel, ViasAreasPanel, ConferenciaPanel, EditableMemo } from './components/panels.jsx'
 import { supabase } from './supabase.js'
 import { criarProjeto, carregarProjeto, salvarProjeto } from './cloud.js'
 
@@ -44,6 +44,7 @@ function Workspace({ session }) {
   const [numeracao, setNumeracaoState] = useState('dxf')
   const [dxfRaw, setDxfRaw] = useState('')
   const [salvo, setSalvo] = useState(true)
+  const [textos, setTextos] = useState({})   // textos de memorial editados à mão (chave → texto); salvos no projeto
   const [modelos, setModelos] = useState(() => listModelos())
   const [modeloId, setModeloId] = useState('alegrete-rs')
   const modelo = useMemo(() => getModelo(modeloId), [modeloId, modelos])
@@ -55,27 +56,29 @@ function Workspace({ session }) {
     setNumeracaoState(mode)
     setState(s => s ? buildLoteamento(s.model, s.sources, { resolutions, numeracao: mode, lotLayer: s.lotLayer }) : s)
   }
+  // edição manual do texto de uma seção do memorial (val=null descarta a edição e volta ao texto gerado)
+  function setTexto(kid, val) { setTextos(t => { const n = { ...t }; if (val == null) delete n[kid]; else n[kid] = val; return n }) }
 
   // AUTO-SAVE na nuvem: toda edição do projeto aberto vai sendo salva (debounce). Espelho síncrono
   // em localStorage por projeto garante que nada se perde nem se fechar a aba no meio.
   useEffect(() => {
     if (!projetoId || !dxfRaw) return
-    const dados = { resolutions, glebaConf, numeracao, modeloId, sel }
+    const dados = { resolutions, glebaConf, numeracao, modeloId, sel, textos }
     try { localStorage.setItem('prancheta-proj-' + projetoId, JSON.stringify(dados)) } catch { /* ignora */ }
     setSalvo(false)
     const t = setTimeout(() => { salvarProjeto(projetoId, { dados }).then(() => setSalvo(true)).catch(() => { }) }, 600)
     return () => clearTimeout(t)
-  }, [projetoId, dxfRaw, resolutions, glebaConf, numeracao, modeloId, sel])
+  }, [projetoId, dxfRaw, resolutions, glebaConf, numeracao, modeloId, sel, textos])
   // flush ao trocar de aba / fechar
   useEffect(() => {
-    const flush = () => { if (projetoId && dxfRaw) salvarProjeto(projetoId, { dados: { resolutions, glebaConf, numeracao, modeloId, sel } }).catch(() => { }) }
+    const flush = () => { if (projetoId && dxfRaw) salvarProjeto(projetoId, { dados: { resolutions, glebaConf, numeracao, modeloId, sel, textos } }).catch(() => { }) }
     const onVis = () => { if (document.visibilityState === 'hidden') flush() }
     document.addEventListener('visibilitychange', onVis)
     return () => document.removeEventListener('visibilitychange', onVis)
-  }, [projetoId, dxfRaw, resolutions, glebaConf, numeracao, modeloId, sel])
+  }, [projetoId, dxfRaw, resolutions, glebaConf, numeracao, modeloId, sel, textos])
 
   function limparAberto() {
-    setState(null); setProjetoId(null); setResolutions({}); setGlebaConf({}); setDxfRaw(''); setFileName(''); setSel(-1); setNumeracaoState('dxf'); setModal(null)
+    setState(null); setProjetoId(null); setResolutions({}); setGlebaConf({}); setDxfRaw(''); setFileName(''); setSel(-1); setNumeracaoState('dxf'); setModal(null); setTextos({})
   }
   function voltarProjetos() { limparAberto(); setView('projetos'); setErro('') }
 
@@ -89,7 +92,7 @@ function Workspace({ session }) {
       const dados = proj.dados || {}
       const st = buildLoteamento(model, sources, { resolutions: dados.resolutions || {}, numeracao: dados.numeracao || 'dxf' })
       setProjetoId(p.id); setState(st); setResolutions(dados.resolutions || {}); setGlebaConf(dados.glebaConf || {})
-      setNumeracaoState(dados.numeracao || 'dxf'); if (dados.modeloId) setModeloId(dados.modeloId)
+      setNumeracaoState(dados.numeracao || 'dxf'); if (dados.modeloId) setModeloId(dados.modeloId); setTextos(dados.textos || {})
       setFileName(proj.arquivo || ''); setSel(dados.sel ?? -1); setDxfRaw(proj.dxfRaw); setView('memorial'); setSalvo(true)
     } catch (err) { setErro('Falha ao abrir: ' + err.message) }
   }
@@ -111,7 +114,7 @@ function Workspace({ session }) {
       }
       const nome = f.name.replace(/\.(dxf|txt)$/i, '')
       const id = await criarProjeto({ nome, dxfRaw: raw, arquivo: f.name, dados: {} })
-      setProjetoId(id); setState(st); setResolutions({}); setGlebaConf({}); setFileName(f.name); setSel(-1); setDxfRaw(raw); setNumeracaoState('dxf'); setView('memorial'); setSalvo(true)
+      setProjetoId(id); setState(st); setResolutions({}); setGlebaConf({}); setFileName(f.name); setSel(-1); setDxfRaw(raw); setNumeracaoState('dxf'); setTextos({}); setView('memorial'); setSalvo(true)
     } catch (err) { setErro('Falha ao criar o projeto: ' + err.message) }
   }
 
@@ -135,7 +138,7 @@ function Workspace({ session }) {
   async function onExport() {
     if (!state) return
     setExporting(true)
-    try { await exportMemoriaisDocx(state, { loteamento, municipio, glebaConf, modelo }) }
+    try { await exportMemoriaisDocx(state, { loteamento, municipio, glebaConf, modelo, textos }) }
     catch (err) { setErro('Falha ao gerar o Word: ' + err.message) }
     setExporting(false)
   }
@@ -171,7 +174,7 @@ function Workspace({ session }) {
         <div className="brand"><span className="mark">📐</span><span className="name">Prancheta</span><span className="tag">memorial de loteamento · Young</span></div>
         <div className="actions">
           <button className="btn" onClick={voltarProjetos} title="Voltar aos projetos (o atual fica salvo)">← Projetos</button>
-          <label className="fields-inline">Modelo (cidade)
+          <label className="fields-inline" title="Define a redação do memorial deste projeto (azimute, rumo, direção cardeal…). É ESTE seletor que o Word usa — não o editor de Modelos.">Modelo do memorial
             <select value={modeloId} onChange={e => setModeloId(e.target.value)}>
               {modelos.map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}
             </select>
@@ -279,7 +282,7 @@ function Workspace({ session }) {
                     </tbody>
                   </table>
                 </div>
-                <div className="memo"><div className="mh"><span>Memorial descritivo</span></div><div className="mt">{lotMemorial(lot, opts)}</div></div>
+                <EditableMemo label={'Memorial descritivo · modelo: ' + modelo.nome} kid={'lote:' + lot.quadra + '-' + lot.num} auto={lotMemorial(lot, opts)} textos={textos} setTexto={setTexto} />
               </div>
             )}
           </section>
@@ -288,8 +291,8 @@ function Workspace({ session }) {
 
       {modal === 'conferencia' && <Modal title="Conferência do desenho" wide onClose={() => setModal(null)}><ConferenciaPanel state={state} onGoLot={i => { setSel(i); setModal(null) }} /></Modal>}
       {modal === 'quadro' && <Modal title="Quadro de áreas do parcelamento" onClose={() => setModal(null)}><QuadroAreasPanel state={state} tipo={modelo.tipo} /></Modal>}
-      {modal === 'gleba' && <Modal title="Memorial descritivo da gleba (perímetro)" wide onClose={() => setModal(null)}><GlebaPanel state={state} opts={opts} conf={glebaConf} setConf={setGlebaConf} /></Modal>}
-      {modal === 'vias' && <Modal title="Sistema viário e áreas públicas" wide onClose={() => setModal(null)}><ViasAreasPanel state={state} opts={opts} /></Modal>}
+      {modal === 'gleba' && <Modal title="Memorial descritivo da gleba (perímetro)" wide onClose={() => setModal(null)}><GlebaPanel state={state} opts={opts} conf={glebaConf} setConf={setGlebaConf} textos={textos} setTexto={setTexto} /></Modal>}
+      {modal === 'vias' && <Modal title="Sistema viário e áreas públicas" wide onClose={() => setModal(null)}><ViasAreasPanel state={state} opts={opts} textos={textos} setTexto={setTexto} /></Modal>}
     </div>
   )
 }

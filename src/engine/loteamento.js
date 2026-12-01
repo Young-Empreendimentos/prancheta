@@ -82,6 +82,12 @@ function marcoLabel(state, v, i) {
   if (state.marcosMap) { const n = state.marcosMap.get(marcoKey(v)); if (n != null) return String(n) }
   return ptNum(v, state.numTexts) || ('M' + (i + 1))
 }
+// rótulo do marco PÚBLICO (ruas / áreas / quadras): usa a numeração pública contínua 1..N (state.pubMarcosMap);
+// senão o número do desenho; senão M-n local. Os LOTES NÃO entram nessa contagem (decisão da Elen).
+function pubLabel(state, v, i) {
+  if (state.pubMarcosMap) { const n = state.pubMarcosMap.get(marcoKey(v)); if (n != null) return String(n) }
+  return ptNum(v, state.numTexts) || ('M' + (i + 1))
+}
 // rua de um lado externo: normal para FORA do lote, pega o texto "RUA X" logo à frente
 function guessStreet(a, b, C, ruaObjs) {
   const M = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], L = dist(a, b); if (L < 1e-6) return null
@@ -490,6 +496,18 @@ export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resoluti
   const comumTotal = glebaP ? Math.max(0, glebaP.area - somaPriv) : 0
   lots.forEach(l => { l.fracaoIdeal = l.area / somaPriv; l.areaComum = comumTotal * l.fracaoIdeal; l.areaTotal = l.area + l.areaComum })
 
+  // NUMERAÇÃO DE MARCOS PÚBLICA: 1..N percorrendo as esquinas de TODAS as quadras, ruas e áreas (NÃO os lotes),
+  // canto compartilhado = 1 número, em ordem de leitura (cima→baixo, esq→dir). É a numeração do memorial das
+  // ruas e áreas ("inicia no 1 e segue até o fim de todas quadras/ruas; os lotes não entram na contagem").
+  const pubMarcosMap = new Map(), pubMarcos = []
+  {
+    const vv = []
+    for (const p of [...quadraPolis, ...ruaPolis, ...areaObjs]) for (const v of p.verts) vv.push(v)
+    vv.sort((a, b) => (b[1] - a[1]) || (a[0] - b[0]))
+    let nn = 0
+    for (const v of vv) { const k = marcoKey(v); if (!pubMarcosMap.has(k)) { pubMarcosMap.set(k, ++nn); pubMarcos.push({ n: nn, x: v[0], y: v[1] }) } }
+  }
+
   // NUMERAÇÃO DE MARCOS: 'gerar' = contínua 1..N, percorrendo lote a lote no sentido horário a partir da
   // frente (ordem de lot.sides), reaproveitando cantos compartilhados; depois sobras de gleba/áreas.
   let marcosMap = null, marcos = null
@@ -506,7 +524,7 @@ export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resoluti
     }
   }
 
-  return { model, sources, lots, areaObjs, ruaObjs, vizObjs, streets, textosLivres, quadraObjs, quadraPolis, ruaPolis, glebaEdges, allSides, numTexts, lotLayer, numeracao, marcosMap, marcos }
+  return { model, sources, lots, areaObjs, ruaObjs, vizObjs, streets, textosLivres, quadraObjs, quadraPolis, ruaPolis, glebaEdges, allSides, numTexts, lotLayer, numeracao, marcosMap, marcos, pubMarcosMap, pubMarcos }
 }
 
 export function lotMemorial(lot, { loteamento = '—', municipio = '—', modelo = modeloAlegrete() } = {}) {
@@ -586,7 +604,7 @@ export function areaMemorial(ar, state, { loteamento = '—', municipio = '—',
   const d = modelo.desc
   let vs = ar.verts.slice(), bg = (ar.bulges || []).slice()
   if (signedArea(vs) > 0) { const r = reversePoly(vs, bg); vs = r.v; bg = r.b }
-  const pts = vs.map((v, i) => marcoLabel(state, v, i))
+  const pts = vs.map((v, i) => pubLabel(state, v, i))
   const C = centroid(vs), area = areaWithArcs(vs, bg), nome = titleArea(ar.name)
   let s = render(d.areaCabecalho, { nome, area: nb(area, 2), extenso: areaExtenso(area), loteamento, municipio, sentido: d.sentido, p0: pts[0] })
   for (let i = 0; i < vs.length; i++) {
@@ -624,13 +642,20 @@ function perimetroMemorial(vs0, bg0, state, modelo, intro, area, selfNome) {
   }
   segs.forEach(g => { g.conf = confDe(vs[g.from], vs[g.to]) })
   const distintos = [...new Set(segs.map(g => g.conf).filter(c => c !== '[a definir]'))]
-  let s = intro + (distintos.length ? ', circunscrito por ' + distintos.join(', ') : '') + ', com as seguintes dimensões e confrontações em sentido ' + d.sentido + ': ' + render(d.partida, { p0: marcoLabel(state, vs[segs[0].from], segs[0].from) })
+  let s = intro + (distintos.length ? ', circunscrito por ' + distintos.join(', ') : '') + ', com as seguintes dimensões e confrontações em sentido ' + d.sentido + ': ' + render(d.partida, { p0: pubLabel(state, vs[segs[0].from], segs[0].from) })
   for (let k = 0; k < segs.length; k++) {
     const g = segs[k], a = vs[g.from], b = vs[g.to], ai = arcInfo(a, b, g.bulge)
     const sd = { az: azimuth(a, b), dist: dist(a, b), arc: ai }
+    const from = pubLabel(state, a, g.from), to = pubLabel(state, b, g.to)
     // via → "no alinhamento com a {rua}"; demais (quadra/área/vizinho externo) → "confrontando com {x}"
     const cl = normVia(g.conf) ? render(d.conf.rua, { c: g.conf }) : render(d.conf.perimetro, { c: g.conf })
-    s += d.conector + cl + medida(modelo, sd, true) + render(d.ate, { to: marcoLabel(state, b, g.to) })
+    const med = medida(modelo, sd, true)
+    // 1º trecho pode ter conector próprio; último, fecho próprio; ordem medida/conf conforme o modelo (AURORA etc.)
+    const conetorTpl = (k === 0 && d.conectorInicial != null) ? d.conectorInicial : d.conector
+    const conetor = render(conetorTpl, { from, to })
+    const bloco = d.ordem === 'medida-conf' ? (med + (cl && !/^[\s,;.]/.test(cl) ? ' ' : '') + cl) : (cl + med)
+    const ateTpl = (k === segs.length - 1 && d.ateFinal != null) ? d.ateFinal : d.ate
+    s += conetor + bloco + render(ateTpl, { to })
     s += (k === segs.length - 1) ? d.encerra + '.' : d.sep
   }
   return { area, text: s }
@@ -643,4 +668,16 @@ export function condominioSecoes(state, { modelo = modeloAlegrete() } = {}) {
   const ruas = (state.ruaPolis || []).map(r => ({ nome: r.nome, ...perimetroMemorial(r.verts, r.bulges, state, modelo, r.nome + ': área destinada ao sistema viário, com área total de ' + nb(A(r.verts, r.bulges), 2) + ' m² (' + areaExtenso(A(r.verts, r.bulges)) + ')', A(r.verts, r.bulges), r.nome) }))
   const areas = (state.areaObjs || []).map(a => ({ nome: titleArea(a.name), ...perimetroMemorial(a.verts, a.bulges, state, modelo, titleArea(a.name) + ': área de uso comum com área total de ' + nb(A(a.verts, a.bulges), 2) + ' m² (' + areaExtenso(A(a.verts, a.bulges)) + ')', A(a.verts, a.bulges), titleArea(a.name)) }))
   return { quarteiroes, ruas, areas }
+}
+
+// memoriais das RUAS do LOTEAMENTO: cada rua (polígono FECHADO na camada RUA/viário) descrita como um lote
+// ("partindo do ponto X ... chega-se ao ponto Y"), com os marcos da numeração PÚBLICA e confrontações
+// automáticas (quadras / lotes / áreas ao redor). Exige as ruas desenhadas como polígono fechado.
+export function ruasMemoriais(state, { loteamento = '—', municipio = '—', modelo = modeloAlegrete() } = {}) {
+  const A = (v, b) => areaWithArcs(v, b || [])
+  return (state.ruaPolis || []).map(r => {
+    const area = A(r.verts, r.bulges)
+    const intro = r.nome + ': área destinada ao sistema viário do Loteamento "' + loteamento + '", no município de ' + municipio + ', com área total de ' + nb(area, 2) + ' m² (' + areaExtenso(area) + ')'
+    return { nome: r.nome, area, text: perimetroMemorial(r.verts, r.bulges, state, modelo, intro, area, r.nome).text }
+  })
 }
