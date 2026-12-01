@@ -61,6 +61,13 @@ function Workspace({ session }) {
   }
   // edição manual do texto de uma seção do memorial (val=null descarta a edição e volta ao texto gerado)
   function setTexto(kid, val) { setTextos(t => { const n = { ...t }; if (val == null) delete n[kid]; else n[kid] = val; return n }) }
+  // tema claro/escuro (claro é o padrão; escuro só se a pessoa escolher; persiste em localStorage)
+  const [theme, setTheme] = useState(() => (typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark') ? 'dark' : 'light')
+  function toggleTheme() {
+    const n = theme === 'dark' ? 'light' : 'dark'; setTheme(n)
+    const el = document.documentElement; if (n === 'dark') el.dataset.theme = 'dark'; else delete el.dataset.theme
+    try { localStorage.setItem('prancheta-theme', n) } catch { /* ignora */ }
+  }
   // monta o estado a partir do DXF principal (lotes) + opcional DXF complementar (ruas/áreas), juntando-os (alinha pela gleba)
   function montarEstado(mainRaw, extraRaw, { resolutions: res = {}, numeracao: num = 'dxf' } = {}) {
     const model = parseDXF(mainRaw)
@@ -183,10 +190,11 @@ function Workspace({ session }) {
   if (view === 'projetos') return (
     <div className="app">
       <header className="topbar">
-        <div className="brand"><span className="mark">📐</span><span className="name">Prancheta</span><span className="tag">memorial de loteamento · Young</span></div>
+        <div className="brand"><span className="mark">Y</span><span className="name">Prancheta</span><span className="tag">memorial de loteamento · Young</span></div>
         <div className="actions">
           <button className="btn" onClick={() => setView('modelos')} title="Definir a redação do memorial por cidade/cartório">⚙ Modelos</button>
           <span className="tb-div" />
+          <button className="theme-btn" onClick={toggleTheme} title="Alternar tema claro/escuro">{theme === 'dark' ? '☀' : '☾'}</button>
           <span className="user-chip" title={email}>{email}</span>
           <button className="btn ghost sm" onClick={sair}>Sair</button>
         </div>
@@ -199,7 +207,7 @@ function Workspace({ session }) {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand"><span className="mark">📐</span><span className="name">Prancheta</span><span className="tag">memorial de loteamento · Young</span></div>
+        <div className="brand"><span className="mark">Y</span><span className="name">Prancheta</span><span className="tag">memorial de loteamento · Young</span></div>
         <div className="actions">
           <button className="btn" onClick={voltarProjetos} title="Voltar aos projetos (o atual fica salvo)">← Projetos</button>
           <label className="fields-inline" title="Define a redação do memorial deste projeto (azimute, rumo, direção cardeal…). É ESTE seletor que o Word usa — não o editor de Modelos.">Modelo do memorial
@@ -214,6 +222,7 @@ function Workspace({ session }) {
             <button className="btn primary" onClick={onExport} disabled={exporting}>{exporting ? 'Gerando…' : '⬇ Word'}</button>
             <span className="saved-chip" title="Salvo na nuvem automaticamente">{salvo ? '✓ salvo na nuvem' : 'salvando…'}</span>
           </>}
+          <button className="theme-btn" onClick={toggleTheme} title="Alternar tema claro/escuro">{theme === 'dark' ? '☀' : '☾'}</button>
         </div>
       </header>
 

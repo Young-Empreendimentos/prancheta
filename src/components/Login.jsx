@@ -5,8 +5,9 @@ export default function Login() {
   return (
     <div className="empty-state">
       <div className="es-card">
-        <div className="es-icon">📐</div>
+        <div className="es-mark">Y</div>
         <h2>Prancheta</h2>
+        <div className="es-eyebrow">Young · Memorial de loteamento</div>
         <p>Memoriais descritivos de loteamento — seus projetos ficam salvos na nuvem, acessíveis de qualquer computador.</p>
         <button className="btn primary lg" onClick={entrar}>Entrar com Google @young</button>
       </div>
