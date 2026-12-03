@@ -37,8 +37,8 @@ export default function ProjetosPage({ onAbrir, onNovo, onErro }) {
     <main className="projetos">
       <div className="proj-head">
         <div>
-          <h2>Meus projetos</h2>
-          <p className="proj-sub">Salvos na nuvem — abra de qualquer computador e continue de onde parou.</p>
+          <h2>Projetos da equipe</h2>
+          <p className="proj-sub">Compartilhados com a equipe @young — qualquer um abre, edita e continua de onde parou.</p>
         </div>
         <label className="btn primary">+ Novo projeto<input type="file" accept=".dxf,.txt" hidden onChange={onNovo} /></label>
       </div>
@@ -56,6 +56,7 @@ export default function ProjetosPage({ onAbrir, onNovo, onErro }) {
                 <div className="proj-card-top"><span className="proj-ico"><PlanIcon s={16} /></span><button className="proj-del" title="Excluir" onClick={e => excluir(p, e)}>✕</button></div>
                 <div className="proj-nome">{p.nome}</div>
                 <div className="proj-meta">{p.arquivo || '—'}</div>
+                <div className="proj-dono" title={p.criado_por || ''}><span className="av">{((p.criado_por || '?')[0] || '?').toUpperCase()}</span>por <b>{(p.criado_por || '—').split('@')[0]}</b></div>
                 <div className="proj-when">atualizado {quando(p.atualizado_em)}</div>
               </button>
             ))}

@@ -6,7 +6,7 @@ const projetos = () => supabase.schema('prancheta').from('projetos')
 
 export async function listarProjetos() {
   const { data, error } = await projetos()
-    .select('id, nome, arquivo, criado_em, atualizado_em, dxf_path')
+    .select('id, nome, arquivo, criado_em, atualizado_em, dxf_path, criado_por')
     .order('atualizado_em', { ascending: false })
   if (error) throw error
   return data || []
@@ -17,7 +17,7 @@ export async function criarProjeto({ nome, dxfRaw, arquivo, dados }) {
   const { data: u } = await supabase.auth.getUser()
   const uid = u?.user?.id
   const { data, error } = await projetos()
-    .insert({ nome: nome || arquivo || 'Projeto', arquivo, dados: dados || {} })
+    .insert({ nome: nome || arquivo || 'Projeto', arquivo, dados: dados || {}, criado_por: u?.user?.email || null })
     .select('id').single()
   if (error) throw error
   const id = data.id, path = `${uid}/${id}.dxf`
