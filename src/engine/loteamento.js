@@ -711,6 +711,26 @@ export function detectPlantas(sources) {
   return out.map((p, i) => ({ ...p, id: i }))
 }
 
+// marcos "públicos" (QUADRAS + RUAS + ÁREAS) de uma região: numera os cantos de TODO contorno fechado que
+// tenha um rótulo de rua/quadra/área DENTRO. Pega as ruas labeladas (RUA X-1…), não só as quadras.
+export function detectPublicMarcos(sources, region = null) {
+  const texts = sources.texts || []
+  const isPub = /QUADRA|QUARTEIR|\bRUA\b|AVENID|TRAVESSA|\bÁREA\b|\bAREA\b|VERDE|INSTITU|PRA[CÇ]A/i
+  const isQuadraLayer = L => /quadra|quarteir/i.test(L) && !/text|txt|cota|rotul|label|\barea\b|área|passeio|limite|\bvia\b/i.test(L)
+  const base = (sources.polys || []).filter(p => p.verts && p.verts.length >= 3 && areaWithArcs(p.verts, p.bulges || []) > 20)
+  // 1) contornos na CAMADA de quadra  +  2) qualquer contorno com rótulo de rua/quadra/área DENTRO
+  let polys = base.filter(p => isQuadraLayer(p.layer || '') || texts.some(t => isPub.test(t.text || '') && pip([t.x, t.y], p.verts)))
+  if (region) polys = polys.filter(p => { const c = centroid(p.verts); return regionHas(region, c[0], c[1]) })
+  // dedup de contornos coincidentes (mesmo centro+área) — esquema de rótulo antigo sobreposto ao novo
+  const uniq = []
+  polys.forEach(p => {
+    const c = centroid(p.verts), a = areaWithArcs(p.verts, p.bulges || [])
+    if (uniq.some(u => Math.hypot(u.c[0] - c[0], u.c[1] - c[1]) < 1 && Math.abs(u.a - a) < Math.max(1, a * 0.05))) return
+    uniq.push({ p, c, a })
+  })
+  return numeraMarcosDe(uniq.map(u => u.p), null)
+}
+
 // numera 1..N os CANTOS de um conjunto de polígonos (dedup por marcoKey ~2cm), cima→baixo esq→dir,
 // restrito a uma região (uma das plantas) quando dada. Serve p/ marcar os pontos de LOTES numa planta.
 export function numeraMarcosDe(polys, region = null) {

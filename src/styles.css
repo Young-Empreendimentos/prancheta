@@ -101,7 +101,9 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-ui);
 .marcos-page{display:flex;flex:1 1 auto;min-height:0}
 .mp-side{width:260px;flex:0 0 auto;border-right:1px solid var(--border);background:var(--panel);padding:14px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
 .mp-hint{font-size:12.5px;color:var(--muted);line-height:1.5;margin:0}
-.mp-modes{display:flex;gap:7px}
+.mp-modes{display:flex;gap:7px;flex-wrap:wrap}
+.mp-modes3{flex-wrap:wrap}
+.mp-modes3 .btn{flex:1 1 auto}
 .mp-kpis{display:flex;gap:8px}
 .mp-kpis .kpi{flex:1;background:var(--elev);border:1px solid var(--border);border-radius:var(--radius-sm);padding:9px 11px}
 .mp-kpis .kpi .v{font-size:19px;font-weight:680;font-family:var(--font-mono)}
