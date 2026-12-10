@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { decodeDXF, parseDXF } from './engine/dxf.js'
-import { collectSources, buildLoteamento, lotMemorial, computeQuadroAreas, mergeSources, lotKey, fmtQuadra } from './engine/loteamento.js'
+import { collectSources, buildLoteamento, lotMemorial, computeQuadroAreas, mergeSources, lotKey, fmtQuadra, detectQuadraMarcos } from './engine/loteamento.js'
 import { nb } from './engine/extenso.js'
 import { toGMS, quadAbbr } from './engine/geometry.js'
 import { exportMemoriaisDocx } from './export/docx.js'
@@ -40,6 +40,7 @@ function Workspace({ session }) {
   const [sel, setSel] = useState(-1)
   const [modal, setModal] = useState(null)
   const [erro, setErro] = useState('')
+  const [abrindo, setAbrindo] = useState('')      // mensagem enquanto baixa/abre um projeto (arquivos grandes não travam a tela)
   const [exporting, setExporting] = useState(false)
   const [view, setView] = useState('projetos')   // projetos | memorial | modelos | marcos
   const [numeracao, setNumeracaoState] = useState('dxf')
@@ -103,37 +104,46 @@ function Workspace({ session }) {
   // abre um projeto já salvo na nuvem
   async function onAbrir(p) {
     setErro('')
+    setAbrindo('Baixando o desenho… (arquivos grandes podem demorar)')
     try {
       const proj = await carregarProjeto(p.id)
-      if (!proj.dxfRaw) { setErro('Projeto sem DXF salvo.'); return }
+      if (!proj.dxfRaw) { setErro('Projeto sem DXF salvo.'); setAbrindo(''); return }
       const dados = proj.dados || {}
+      setAbrindo('Abrindo o desenho…')
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))   // deixa a tela pintar o "Abrindo…" antes do processamento pesado
       const st = montarEstado(proj.dxfRaw, proj.dxfExtraRaw, { resolutions: dados.resolutions || {}, numeracao: dados.numeracao || 'dxf', quadraRenames: dados.quadraRenames || {} })
       setProjetoId(p.id); setState(st); setResolutions(dados.resolutions || {}); setGlebaConf(dados.glebaConf || {}); setQuadraRenames(dados.quadraRenames || {})
       setNumeracaoState(dados.numeracao || 'dxf'); if (dados.modeloId) setModeloId(dados.modeloId); setTextos(dados.textos || {})
       setDxfExtraRaw(proj.dxfExtraRaw || ''); setDxfExtraPath(dados.dxfExtraPath || ''); setDxfExtraName(dados.dxfExtraName || '')
       setFileName(proj.arquivo || ''); setSel(dados.sel ?? -1); setDxfRaw(proj.dxfRaw); setView('memorial'); setSalvo(true)
-    } catch (err) { setErro('Falha ao abrir: ' + err.message) }
+    } catch (err) { setErro('Falha ao abrir: ' + err.message) } finally { setAbrindo('') }
   }
 
   // novo projeto: lê o DXF, cria na nuvem e abre
   async function onNovo(e) {
     const f = e.target.files[0]; if (!f) return
     e.target.value = ''; setErro('')
+    setAbrindo('Lendo o desenho…')
     try {
-      if (/\.dwg$/i.test(f.name)) { setErro('Arquivo .dwg não é lido diretamente — exporte como .dxf no AutoCAD.'); return }
+      if (/\.dwg$/i.test(f.name)) { setErro('Arquivo .dwg não é lido diretamente — exporte como .dxf no AutoCAD.'); setAbrindo(''); return }
       const raw = decodeDXF(await f.arrayBuffer())
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
       const model = parseDXF(raw), sources = collectSources(model)
       const st = buildLoteamento(model, sources, { resolutions: {}, numeracao: 'dxf' })
       if (!st.lots.length) {
         const temGeo = (model.entities || []).some(x => x.type === 'line' || x.type === 'arc' || x.type === 'lwpolyline')
-        setErro(temGeo
-          ? 'O desenho foi lido, mas nenhum LOTE foi reconhecido. Cada lote precisa ser uma POLILINHA FECHADA (na camada "LOTE") com um texto "LOTE nn" dentro. Desenho de agrimensor com linhas soltas e pontos numerados não é lido — abra a planta do loteamento com os lotes fechados.'
-          : 'Nenhum lote encontrado. Confirme que é um DXF de loteamento (lotes como polilinha fechada na camada "LOTE", com rótulo "LOTE nn").')
+        const q = detectQuadraMarcos(model, sources, {})
+        setErro(q.quadras.length
+          ? 'Nenhum LOTE fechado neste DXF — mas encontrei ' + q.quadras.length + ' quadra(s). Para numerar os PONTOS DAS QUADRAS, abra "◉ Marcos & exportar DXF" e escolha "Quadras". (Para o memorial dos lotes, o DXF precisa ter cada lote como polilinha fechada.)'
+          : temGeo
+            ? 'O desenho foi lido, mas nenhum LOTE foi reconhecido. Cada lote precisa ser uma POLILINHA FECHADA (na camada "LOTE") com um texto "LOTE nn" dentro. Desenho de agrimensor com linhas soltas e pontos numerados não é lido — abra a planta do loteamento com os lotes fechados.'
+            : 'Nenhum lote encontrado. Confirme que é um DXF de loteamento (lotes como polilinha fechada na camada "LOTE", com rótulo "LOTE nn").')
       }
       const nome = f.name.replace(/\.(dxf|txt)$/i, '')
+      setAbrindo('Enviando para a nuvem… (arquivos grandes podem demorar)')
       const id = await criarProjeto({ nome, dxfRaw: raw, arquivo: f.name, dados: {} })
       setProjetoId(id); setState(st); setResolutions({}); setGlebaConf({}); setQuadraRenames({}); setFileName(f.name); setSel(-1); setDxfRaw(raw); setNumeracaoState('dxf'); setTextos({}); setDxfExtraRaw(''); setDxfExtraPath(''); setDxfExtraName(''); setView('memorial'); setSalvo(true)
-    } catch (err) { setErro('Falha ao criar o projeto: ' + err.message) }
+    } catch (err) { setErro('Falha ao criar o projeto: ' + err.message) } finally { setAbrindo('') }
   }
 
   // junta um DXF COMPLEMENTAR (ruas/áreas desenhadas à parte) ao projeto — alinha pela gleba e redesenha
@@ -214,7 +224,8 @@ function Workspace({ session }) {
         </div>
       </header>
       {erro && <div className="banner">{erro}</div>}
-      <ProjetosPage onAbrir={onAbrir} onNovo={onNovo} onErro={setErro} />
+      <ProjetosPage onAbrir={onAbrir} onNovo={onNovo} onErro={setErro} abrindo={!!abrindo} />
+      {abrindo && <div className="loading-ov"><div className="loading-box"><div className="spin" />{abrindo}</div></div>}
     </div>
   )
 

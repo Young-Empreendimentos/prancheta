@@ -310,3 +310,9 @@ h2,h3,.es-card h2,.proj-head h2,.mod-edit-head h2,.modal-head h3{font-family:var
 .es-eyebrow{font-family:var(--font-display);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.14em;color:var(--accent-deep);margin:-4px 0 14px}
 .es-tile{width:58px;height:58px;margin:0 auto 14px;border-radius:16px;background:var(--accent-soft);color:var(--accent-deep);display:flex;align-items:center;justify-content:center;clip-path:polygon(0 0,calc(100% - 11px) 0,100% 11px,100% 100%,0 100%)}
 .proj-ico{width:30px;height:30px;border-radius:9px;background:var(--accent-soft);color:var(--accent-deep);display:inline-flex;align-items:center;justify-content:center;font-size:0;clip-path:polygon(0 0,calc(100% - 7px) 0,100% 7px,100% 100%,0 100%)}
+
+/* Overlay "Abrindo…" — cobre a tela e bloqueia cliques enquanto baixa/abre um projeto grande */
+.loading-ov{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--bg) 72%,transparent);backdrop-filter:blur(2px)}
+.loading-box{display:flex;align-items:center;gap:14px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px 24px;font-family:var(--font-display);font-weight:600;color:var(--ink);box-shadow:0 18px 40px -18px rgba(0,0,0,.5);max-width:420px;text-align:left}
+.loading-box .spin{width:22px;height:22px;flex:none;border-radius:50%;border:3px solid var(--accent-soft);border-top-color:var(--accent);animation:ld-spin .8s linear infinite}
+@keyframes ld-spin{to{transform:rotate(360deg)}}

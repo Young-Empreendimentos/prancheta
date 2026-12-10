@@ -57,9 +57,12 @@ function lotLines(lot) { return ['LOTE ' + lot.num, 'A=' + fmtm(lot.area || 0) +
 function areaLines(ar) { return [ar.name, 'A=' + fmtm(areaWithArcs(ar.verts, ar.bulges || [])) + 'm²'] }
 
 function altext(state) {
-  // altura do texto ~ proporcional ao desenho (legível sem poluir)
+  // altura do texto ~ proporcional ao desenho (legível sem poluir). Sem lotes (ex.: marcos de quadra),
+  // dimensiona pelas áreas/quadras ou, em último caso, pela nuvem de marcos.
   let mnx = Infinity, mny = Infinity, mxx = -Infinity, mxy = -Infinity
-  for (const l of state.lots) for (const v of l.verts) { if (v[0] < mnx) mnx = v[0]; if (v[1] < mny) mny = v[1]; if (v[0] > mxx) mxx = v[0]; if (v[1] > mxy) mxy = v[1] }
+  const polysrc = (state.lots && state.lots.length) ? state.lots : (state.areaObjs && state.areaObjs.length) ? state.areaObjs : null
+  if (polysrc) { for (const l of polysrc) for (const v of l.verts) { if (v[0] < mnx) mnx = v[0]; if (v[1] < mny) mny = v[1]; if (v[0] > mxx) mxx = v[0]; if (v[1] > mxy) mxy = v[1] } }
+  else if (state.marcos) { for (const m of state.marcos) { if (m.x < mnx) mnx = m.x; if (m.y < mny) mny = m.y; if (m.x > mxx) mxx = m.x; if (m.y > mxy) mxy = m.y } }
   const diag = Math.hypot(mxx - mnx, mxy - mny) || 100
   return Math.max(0.4, Math.min(2, diag / 1200))
 }

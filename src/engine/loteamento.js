@@ -628,6 +628,53 @@ export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resoluti
   return { model, sources, lots, areaObjs, ruaObjs, vizObjs, streets, textosLivres, quadraObjs, quadraPolis, ruaPolis, glebaEdges, allSides, numTexts, lotLayer, numeracao, marcosMap, marcos, pubMarcosMap, pubMarcos }
 }
 
+// ——— MARCOS DE QUADRA (independente de LOTE) ———
+// Numera os cantos das QUADRAS desenhadas (polígono fechado em camada de quadra), SEM precisar de lotes —
+// serve p/ a planta que tem só as quadras fechadas (os pontos de quadra são uma numeração PRÓPRIA, diferente
+// da dos lotes). porQuadra=false: contínua 1..N em todas as quadras (canto compartilhado = mesmo nº);
+// porQuadra=true: cada quadra reinicia em 1. Devolve as quadras (com seus marcos) + a lista plana de marcos.
+export function detectQuadraMarcos(model, sources, { porQuadra = false } = {}) {
+  const texts = sources.texts || []
+  const temQ = /QUADRA|QUARTEIR/i
+  const isQuadraLayer = L => /quadra|quarteir/i.test(L) && !/text|txt|cota|rotul|label|\barea\b|área|passeio|limite|\bvia\b/i.test(L)
+  // 1) polígonos de quadra por CAMADA; se nenhum, polígonos que CONTÊM um texto "QUADRA X" dentro
+  let polys = (sources.polys || []).filter(p => isQuadraLayer(p.layer || '') && areaWithArcs(p.verts, p.bulges || []) > 50)
+  if (!polys.length) polys = (sources.polys || []).filter(p => areaWithArcs(p.verts, p.bulges || []) > 50 && texts.some(t => temQ.test(t.text) && pip([t.x, t.y], p.verts)))
+  // 2) dedup de polígonos coincidentes (mesmo centro+área) — tira o esquema de rótulo antigo sobreposto ao novo
+  const uniq = []
+  polys.forEach(p => {
+    const c = centroid(p.verts), a = areaWithArcs(p.verts, p.bulges || [])
+    if (uniq.some(u => Math.hypot(u.c[0] - c[0], u.c[1] - c[1]) < 1 && Math.abs(u.a - a) < Math.max(1, a * 0.05))) return
+    uniq.push({ p, c, a })
+  })
+  // 3) nomeia cada quadra pelo texto "QUADRA X" DENTRO dela (ou o mais próximo)
+  const quadras = uniq.map(({ p, c }) => {
+    let lbl = texts.find(t => temQ.test(t.text) && pip([t.x, t.y], p.verts))
+    if (!lbl) { let bd = 1e18; for (const t of texts) { if (!temQ.test(t.text)) continue; const d = Math.hypot(t.x - c[0], t.y - c[1]); if (d < bd) { bd = d; lbl = t } } }
+    return { nome: lbl ? quadraIdOf(lbl.text) : '', verts: p.verts, bulges: p.bulges || [], c }
+  }).sort((a, b) => (b.c[1] - a.c[1]) || (a.c[0] - b.c[0]))   // ordem de leitura: cima→baixo, esq→dir
+  // 4) numeração
+  const marcosMap = new Map(), marcos = []
+  if (porQuadra) {
+    quadras.forEach(q => {
+      q.marcos = []; let nn = 0; const local = new Map()
+      for (const v of q.verts) { const k = marcoKey(v); if (!local.has(k)) { local.set(k, ++nn); q.marcos.push({ n: nn, x: v[0], y: v[1] }) } }
+      q.marcos.forEach(m => marcos.push({ ...m, quadra: q.nome, uso: 1 }))
+    })
+  } else {
+    const vv = []
+    quadras.forEach(q => q.verts.forEach(v => vv.push(v)))
+    vv.sort((a, b) => (b[1] - a[1]) || (a[0] - b[0]))
+    let nn = 0
+    for (const v of vv) { const k = marcoKey(v); if (!marcosMap.has(k)) { marcosMap.set(k, ++nn); marcos.push({ n: nn, x: v[0], y: v[1], uso: 0 }) } }
+    quadras.forEach(q => {
+      q.marcos = q.verts.map(v => ({ n: marcosMap.get(marcoKey(v)), x: v[0], y: v[1] }))
+      new Set(q.verts.map(v => marcosMap.get(marcoKey(v)))).forEach(n => { const m = marcos[n - 1]; if (m) m.uso++ })
+    })
+  }
+  return { quadras: quadras.map(q => ({ nome: q.nome, verts: q.verts, bulges: q.bulges, marcos: q.marcos })), marcos, marcosMap }
+}
+
 export function lotMemorial(lot, { loteamento = '—', municipio = '—', modelo = modeloAlegrete() } = {}) {
   const d = modelo.desc, comMarco = modelo.marcos.exige !== false, cond = modelo.tipo === 'condominio'
   const unidade = modelo.termoUnidade || 'Lote'
