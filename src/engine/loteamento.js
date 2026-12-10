@@ -150,6 +150,23 @@ function guessStreet(a, b, C, ruaObjs) {
   const temGleba = ruaObjs.some(r => r.inside !== undefined)
   return bIn ? bIn.name : (temGleba ? null : (bOut ? bOut.name : null))
 }
+// confrontante de CRUZAMENTO: para uma aresta que ficou sem vizinho (ponta/cruzamento de uma rua), olha logo
+// FORA do lado e vê em qual RUA FECHADA aquele ponto entra. Só devolve se houver UMA rua clara (excluindo a
+// própria); se não entrar em nenhuma, ou entrar em mais de uma (cruzamento ambíguo), devolve null → "[a definir]".
+// Nunca chuta — mantém a precisão do memorial de cartório.
+function ruaDoCruzamento(a, b, Cself, selfNome, ruaPolis) {
+  const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy); if (L < 1e-6) return null
+  let nx = -dy / L, ny = dx / L
+  if ((Cself[0] - mx) * nx + (Cself[1] - my) * ny > 0) { nx = -nx; ny = -ny }  // normal p/ FORA da própria rua
+  for (const d of [1, 2, 4, 7, 11]) {
+    const px = mx + nx * d, py = my + ny * d
+    const hits = (ruaPolis || []).filter(r => r.nome !== selfNome && pip([px, py], r.verts))
+    if (hits.length === 1) return hits[0].nome
+    if (hits.length > 1) return null
+  }
+  return null
+}
 // texto mais próximo À FRENTE do lado (normal para fora), dentro de `cap` m — genérico (vizinho/confrontante externo)
 function frenteTexto(a, b, C, objs, cap) {
   const M = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], L = dist(a, b); if (L < 1e-6) return null
@@ -875,6 +892,8 @@ function perimetroMemorial(vs0, bg0, state, modelo, intro, area, selfNome) {
     let c = externa ? ((viz.length ? frenteTexto(a, b, C, viz, 220) : null) || nomeDe(a, b) || '[a definir]')
                     : (nomeDe(a, b) || guessStreet(a, b, C, state.ruaObjs) || (viz.length ? frenteTexto(a, b, C, viz, 160) : null) || '[a definir]')
     if (c === selfNome) c = '[a definir]'   // a rua/área não confronta consigo mesma (o guessStreet pode achar o próprio rótulo)
+    // CRUZAMENTO/PONTA: sobrou "[a definir]" numa aresta interna → tenta a rua fechada que a ponta cruza (só se for 1 clara)
+    if (c === '[a definir]' && !externa) { const rc = ruaDoCruzamento(a, b, C, selfNome, state.ruaPolis); if (rc) c = rc }
     return c
   }
   segs.forEach(g => { g.conf = confDe(vs[g.from], vs[g.to]) })
