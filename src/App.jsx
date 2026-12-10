@@ -48,6 +48,7 @@ function Workspace({ session }) {
   const [dxfExtraRaw, setDxfExtraRaw] = useState('')     // DXF complementar (ruas/áreas desenhadas à parte)
   const [dxfExtraPath, setDxfExtraPath] = useState('')   // caminho dele no Storage (persistido em dados)
   const [dxfExtraName, setDxfExtraName] = useState('')
+  const [juntarAlinhar, setJuntarAlinhar] = useState(false)  // false = lado a lado (não sobrepõe); true = sobrepor pela gleba
   const [salvo, setSalvo] = useState(true)
   const [textos, setTextos] = useState({})   // textos de memorial editados à mão (chave → texto); salvos no projeto
   const [modelos, setModelos] = useState(() => listModelos())
@@ -71,10 +72,10 @@ function Workspace({ session }) {
     try { localStorage.setItem('prancheta-theme', n) } catch { /* ignora */ }
   }
   // monta o estado a partir do DXF principal (lotes) + opcional DXF complementar (ruas/áreas), juntando-os (alinha pela gleba)
-  function montarEstado(mainRaw, extraRaw, { resolutions: res = {}, numeracao: num = 'dxf', quadraRenames: qr = {} } = {}) {
+  function montarEstado(mainRaw, extraRaw, { resolutions: res = {}, numeracao: num = 'dxf', quadraRenames: qr = {}, alinhar = false } = {}) {
     const model = parseDXF(mainRaw)
     let sources = collectSources(model)
-    if (extraRaw) { try { sources = mergeSources(sources, collectSources(parseDXF(extraRaw))) } catch { /* DXF extra inválido: ignora */ } }
+    if (extraRaw) { try { sources = mergeSources(sources, collectSources(parseDXF(extraRaw)), { alinhar }) } catch { /* DXF extra inválido: ignora */ } }
     return buildLoteamento(model, sources, { resolutions: res, numeracao: num, quadraRenames: qr })
   }
 
@@ -82,22 +83,22 @@ function Workspace({ session }) {
   // em localStorage por projeto garante que nada se perde nem se fechar a aba no meio.
   useEffect(() => {
     if (!projetoId || !dxfRaw) return
-    const dados = { resolutions, glebaConf, quadraRenames, numeracao, modeloId, sel, textos, dxfExtraPath, dxfExtraName }
+    const dados = { resolutions, glebaConf, quadraRenames, numeracao, modeloId, sel, textos, dxfExtraPath, dxfExtraName, juntarAlinhar }
     try { localStorage.setItem('prancheta-proj-' + projetoId, JSON.stringify(dados)) } catch { /* ignora */ }
     setSalvo(false)
     const t = setTimeout(() => { salvarProjeto(projetoId, { dados }).then(() => setSalvo(true)).catch(() => { }) }, 600)
     return () => clearTimeout(t)
-  }, [projetoId, dxfRaw, resolutions, glebaConf, quadraRenames, numeracao, modeloId, sel, textos, dxfExtraPath, dxfExtraName])
+  }, [projetoId, dxfRaw, resolutions, glebaConf, quadraRenames, numeracao, modeloId, sel, textos, dxfExtraPath, dxfExtraName, juntarAlinhar])
   // flush ao trocar de aba / fechar
   useEffect(() => {
-    const flush = () => { if (projetoId && dxfRaw) salvarProjeto(projetoId, { dados: { resolutions, glebaConf, quadraRenames, numeracao, modeloId, sel, textos, dxfExtraPath, dxfExtraName } }).catch(() => { }) }
+    const flush = () => { if (projetoId && dxfRaw) salvarProjeto(projetoId, { dados: { resolutions, glebaConf, quadraRenames, numeracao, modeloId, sel, textos, dxfExtraPath, dxfExtraName, juntarAlinhar } }).catch(() => { }) }
     const onVis = () => { if (document.visibilityState === 'hidden') flush() }
     document.addEventListener('visibilitychange', onVis)
     return () => document.removeEventListener('visibilitychange', onVis)
-  }, [projetoId, dxfRaw, resolutions, glebaConf, quadraRenames, numeracao, modeloId, sel, textos, dxfExtraPath, dxfExtraName])
+  }, [projetoId, dxfRaw, resolutions, glebaConf, quadraRenames, numeracao, modeloId, sel, textos, dxfExtraPath, dxfExtraName, juntarAlinhar])
 
   function limparAberto() {
-    setState(null); setProjetoId(null); setResolutions({}); setGlebaConf({}); setQuadraRenames({}); setDxfRaw(''); setFileName(''); setSel(-1); setNumeracaoState('dxf'); setModal(null); setTextos({}); setDxfExtraRaw(''); setDxfExtraPath(''); setDxfExtraName('')
+    setState(null); setProjetoId(null); setResolutions({}); setGlebaConf({}); setQuadraRenames({}); setDxfRaw(''); setFileName(''); setSel(-1); setNumeracaoState('dxf'); setModal(null); setTextos({}); setDxfExtraRaw(''); setDxfExtraPath(''); setDxfExtraName(''); setJuntarAlinhar(false)
   }
   function voltarProjetos() { limparAberto(); setView('projetos'); setErro('') }
 
@@ -111,8 +112,8 @@ function Workspace({ session }) {
       const dados = proj.dados || {}
       setAbrindo('Abrindo o desenho…')
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))   // deixa a tela pintar o "Abrindo…" antes do processamento pesado
-      const st = montarEstado(proj.dxfRaw, proj.dxfExtraRaw, { resolutions: dados.resolutions || {}, numeracao: dados.numeracao || 'dxf', quadraRenames: dados.quadraRenames || {} })
-      setProjetoId(p.id); setState(st); setResolutions(dados.resolutions || {}); setGlebaConf(dados.glebaConf || {}); setQuadraRenames(dados.quadraRenames || {})
+      const st = montarEstado(proj.dxfRaw, proj.dxfExtraRaw, { resolutions: dados.resolutions || {}, numeracao: dados.numeracao || 'dxf', quadraRenames: dados.quadraRenames || {}, alinhar: dados.juntarAlinhar ?? false })
+      setProjetoId(p.id); setState(st); setResolutions(dados.resolutions || {}); setGlebaConf(dados.glebaConf || {}); setQuadraRenames(dados.quadraRenames || {}); setJuntarAlinhar(dados.juntarAlinhar ?? false)
       setNumeracaoState(dados.numeracao || 'dxf'); if (dados.modeloId) setModeloId(dados.modeloId); setTextos(dados.textos || {})
       setDxfExtraRaw(proj.dxfExtraRaw || ''); setDxfExtraPath(dados.dxfExtraPath || ''); setDxfExtraName(dados.dxfExtraName || '')
       setFileName(proj.arquivo || ''); setSel(dados.sel ?? -1); setDxfRaw(proj.dxfRaw); setView('memorial'); setSalvo(true)
@@ -142,7 +143,7 @@ function Workspace({ session }) {
       const nome = f.name.replace(/\.(dxf|txt)$/i, '')
       setAbrindo('Enviando para a nuvem… (arquivos grandes podem demorar)')
       const id = await criarProjeto({ nome, dxfRaw: raw, arquivo: f.name, dados: {} })
-      setProjetoId(id); setState(st); setResolutions({}); setGlebaConf({}); setQuadraRenames({}); setFileName(f.name); setSel(-1); setDxfRaw(raw); setNumeracaoState('dxf'); setTextos({}); setDxfExtraRaw(''); setDxfExtraPath(''); setDxfExtraName(''); setView('memorial'); setSalvo(true)
+      setProjetoId(id); setState(st); setResolutions({}); setGlebaConf({}); setQuadraRenames({}); setFileName(f.name); setSel(-1); setDxfRaw(raw); setNumeracaoState('dxf'); setTextos({}); setDxfExtraRaw(''); setDxfExtraPath(''); setDxfExtraName(''); setJuntarAlinhar(false); setView('memorial'); setSalvo(true)
     } catch (err) { setErro('Falha ao criar o projeto: ' + err.message) } finally { setAbrindo('') }
   }
 
@@ -153,15 +154,20 @@ function Workspace({ session }) {
     try {
       if (/\.dwg$/i.test(f.name)) { setErro('Arquivo .dwg não é lido — exporte como .dxf no AutoCAD.'); return }
       const raw = decodeDXF(await f.arrayBuffer())
-      const st = montarEstado(dxfRaw, raw, { resolutions, numeracao, quadraRenames })
+      const st = montarEstado(dxfRaw, raw, { resolutions, numeracao, quadraRenames, alinhar: juntarAlinhar })
       const path = await anexarDxfExtra(projetoId, raw)
       setDxfExtraRaw(raw); setDxfExtraPath(path); setDxfExtraName(f.name); setState(st)
     } catch (err) { setErro('Falha ao juntar o DXF: ' + err.message) }
   }
   async function onRemoverExtra() {
     try { if (dxfExtraPath) await removerDxfExtra(dxfExtraPath) } catch { /* ignora */ }
-    setDxfExtraRaw(''); setDxfExtraPath(''); setDxfExtraName('')
+    setDxfExtraRaw(''); setDxfExtraPath(''); setDxfExtraName(''); setJuntarAlinhar(false)
     setState(montarEstado(dxfRaw, '', { resolutions, numeracao, quadraRenames }))
+  }
+  // alterna entre "lado a lado" (não sobrepõe) e "sobrepor pela gleba", e redesenha
+  function alternarAlinhar(val) {
+    setJuntarAlinhar(val)
+    if (dxfRaw) setState(montarEstado(dxfRaw, dxfExtraRaw, { resolutions, numeracao, quadraRenames, alinhar: val }))
   }
 
   function resolveSide(sk, kind, val) {
@@ -280,8 +286,16 @@ function Workspace({ session }) {
               <div className="extraline">
                 {dxfExtraName
                   ? <><span className="dot ok" /> ruas: <b>{dxfExtraName}</b> <button className="linkbtn" onClick={onRemoverExtra} title="Remover o DXF complementar">remover</button></>
-                  : <label className="linkbtn" title="Juntar um DXF com as ruas/áreas desenhadas num arquivo à parte — o sistema alinha pela gleba e descreve cada rua">+ juntar DXF de ruas/áreas<input type="file" accept=".dxf" hidden onChange={onJuntarExtra} /></label>}
+                  : <label className="linkbtn" title="Juntar um DXF com as ruas/áreas desenhadas num arquivo à parte">+ juntar DXF de ruas/áreas<input type="file" accept=".dxf" hidden onChange={onJuntarExtra} /></label>}
               </div>
+              {dxfExtraName && (
+                <div className="extraline" style={{ marginTop: 2 }}>
+                  <span className="snav-label" style={{ marginRight: 4 }}>Posição:</span>
+                  <button className={'linkbtn' + (!juntarAlinhar ? ' on' : '')} style={{ fontWeight: !juntarAlinhar ? 700 : 400 }} onClick={() => alternarAlinhar(false)} title="Mantém a planta extra no lugar original — os números não ficam por cima dos lotes">lado a lado</button>
+                  <span style={{ opacity: .4, margin: '0 6px' }}>·</span>
+                  <button className={'linkbtn' + (juntarAlinhar ? ' on' : '')} style={{ fontWeight: juntarAlinhar ? 700 : 400 }} onClick={() => alternarAlinhar(true)} title="Sobrepõe a planta extra em cima dos lotes (alinha pela gleba)">sobrepor</button>
+                </div>
+              )}
               <div className="kpis">
                 <div className="kpi"><div className="v">{state.lots.length}</div><div className="l">Lotes</div></div>
                 <div className="kpi"><div className="v">{quadro ? nb(quadro.lotes, 0) : '—'} <small>m²</small></div><div className="l">Área lotes</div></div>

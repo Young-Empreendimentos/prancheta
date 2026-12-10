@@ -93,12 +93,14 @@ export function collectSources(model) {
 // Junta o DXF complementar (ruas/áreas desenhadas à parte pela projetista) ao principal (lotes), ALINHANDO
 // pela GLEBA: pega o MAIOR polígono de cada um (o contorno da gleba) e, se as áreas baterem (~5%), desloca o
 // complementar p/ cima do principal. Assim as ruas podem vir num ARQUIVO SEPARADO, em qualquer posição.
-export function mergeSources(main, extra) {
+export function mergeSources(main, extra, { alinhar = true } = {}) {
   if (!extra || !extra.polys || !extra.polys.length) return main
   const big = ps => { let b = null, ba = -1; for (const p of ps) { const a = areaWithArcs(p.verts, p.bulges || []); if (a > ba) { ba = a; b = p } } return b ? { p: b, a: ba } : null }
   const gm = big(main.polys), ge = big(extra.polys)
   let dx = 0, dy = 0
-  if (gm && ge && Math.abs(gm.a - ge.a) <= gm.a * 0.05) { const cm = centroid(gm.p.verts), ce = centroid(ge.p.verts); dx = cm[0] - ce[0]; dy = cm[1] - ce[1] }
+  // alinhar=true (padrão antigo): sobrepõe as plantas pela gleba (quando as áreas batem ~5%). alinhar=false:
+  // mantém a planta extra NO LUGAR original (lado a lado) — p/ as numerações não ficarem uma por cima da outra.
+  if (alinhar && gm && ge && Math.abs(gm.a - ge.a) <= gm.a * 0.05) { const cm = centroid(gm.p.verts), ce = centroid(ge.p.verts); dx = cm[0] - ce[0]; dy = cm[1] - ce[1] }
   const sP = p => ({ ...p, verts: p.verts.map(v => [v[0] + dx, v[1] + dy]), bulges: (p.bulges || []).slice() })
   const sT = t => ({ ...t, x: t.x + dx, y: t.y + dy })
   return { polys: [...main.polys, ...extra.polys.map(sP)], texts: [...main.texts, ...extra.texts.map(sT)] }
