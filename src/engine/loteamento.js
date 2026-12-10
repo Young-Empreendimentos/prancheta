@@ -703,12 +703,28 @@ export function detectPlantas(sources) {
   }
   let groups = clusterBy(0)                      // tenta X (lado a lado)
   if (groups.length < 2) groups = clusterBy(1)   // senão Y (uma em cima da outra)
-  // descarta grupos pequenos (selos/molduras soltas): < 15% do maior grupo de polígonos
+  // descarta só os grupos MINÚSCULOS (selos/molduras soltas = poucos polígonos). A planta de quadras/ruas
+  // tem bem menos contornos que a de lotes — por isso o corte é baixo (não descartar a planta de quadras).
   const maxN = Math.max(...groups.map(g => g.length))
-  groups = groups.filter(g => g.length >= Math.max(3, maxN * 0.15))
+  groups = groups.filter(g => g.length >= Math.max(8, maxN * 0.08))
   const out = mk(groups)
   out.sort((a, b) => (a.cx - b.cx) || (b.cy - a.cy))
   return out.map((p, i) => ({ ...p, id: i }))
+}
+
+// separa as sources de uma REGIÃO (uma das plantas)
+function sourcesDaRegiao(sources, bbox) {
+  return {
+    polys: (sources.polys || []).filter(p => { const c = centroid(p.verts); return regionHas(bbox, c[0], c[1]) }),
+    texts: (sources.texts || []).filter(t => regionHas(bbox, t.x, t.y)),
+  }
+}
+// quando o DXF tem 2 plantas (cópias): usa a planta A (lotes) como base e SOBREPÕE a planta B (quadras/ruas)
+// em cima dela — pela gleba — para o MEMORIAL ter os lotes E as ruas/quadras descritos juntos (confrontações
+// batem). Só o memorial é sobreposto; os marcos do DXF continuam em plantas separadas.
+export function overlayPlantas(sources, A, B) {
+  const sa = sourcesDaRegiao(sources, A.bbox), sb = sourcesDaRegiao(sources, B.bbox)
+  return mergeSources(sa, sb, { alinhar: true })
 }
 
 // marcos "públicos" (QUADRAS + RUAS + ÁREAS) de uma região: numera os cantos de TODO contorno fechado que
