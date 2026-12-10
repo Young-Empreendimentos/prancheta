@@ -690,20 +690,40 @@ export function detectPlantas(sources) {
   const mk = groups => groups.filter(g => g.length).map((g, i) => { const bb = bboxOf(g); return { id: i, bbox: bb, cx: (bb[0] + bb[2]) / 2, cy: (bb[1] + bb[3]) / 2, n: g.length } })
   if (polys.length < 2) return mk([polys.map(p => ({ p, c: centroid(p.verts) }))])
   const items = polys.map(p => ({ p, c: centroid(p.verts) }))
-  let X0 = 1 / 0, Y0 = 1 / 0, X1 = -1 / 0, Y1 = -1 / 0
-  for (const it of items) { if (it.c[0] < X0) X0 = it.c[0]; if (it.c[0] > X1) X1 = it.c[0]; if (it.c[1] < Y0) Y0 = it.c[1]; if (it.c[1] > Y1) Y1 = it.c[1] }
+  // agrupa pela maior LACUNA no eixo: dentro de uma planta os polígonos são densos (lacuna pequena);
+  // entre uma planta e outra há um vão grande. Limiar = max(100m, 15× a lacuna típica) — robusto a escala.
   const clusterBy = ax => {
-    const span = (ax ? Y1 - Y0 : X1 - X0) || 1
     const s = [...items].sort((a, b) => a.c[ax] - b.c[ax])
+    const gaps = []; for (let i = 1; i < s.length; i++) gaps.push(s[i].c[ax] - s[i - 1].c[ax])
+    const med = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)] || 1
+    const thr = Math.max(100, med * 15)
     const gr = []; let cur = [s[0]]
-    for (let i = 1; i < s.length; i++) { const g = s[i].c[ax] - s[i - 1].c[ax]; if (g > span * 0.18 && g > 50) { gr.push(cur); cur = [s[i]] } else cur.push(s[i]) }
+    for (let i = 1; i < s.length; i++) { if (s[i].c[ax] - s[i - 1].c[ax] > thr) { gr.push(cur); cur = [s[i]] } else cur.push(s[i]) }
     gr.push(cur); return gr
   }
   let groups = clusterBy(0)                      // tenta X (lado a lado)
   if (groups.length < 2) groups = clusterBy(1)   // senão Y (uma em cima da outra)
+  // descarta grupos pequenos (selos/molduras soltas): < 15% do maior grupo de polígonos
+  const maxN = Math.max(...groups.map(g => g.length))
+  groups = groups.filter(g => g.length >= Math.max(3, maxN * 0.15))
   const out = mk(groups)
   out.sort((a, b) => (a.cx - b.cx) || (b.cy - a.cy))
   return out.map((p, i) => ({ ...p, id: i }))
+}
+
+// numera 1..N os CANTOS de um conjunto de polígonos (dedup por marcoKey ~2cm), cima→baixo esq→dir,
+// restrito a uma região (uma das plantas) quando dada. Serve p/ marcar os pontos de LOTES numa planta.
+export function numeraMarcosDe(polys, region = null) {
+  let ps = (polys || []).filter(p => p.verts && p.verts.length >= 2)
+  if (region) ps = ps.filter(p => { const c = centroid(p.verts); return regionHas(region, c[0], c[1]) })
+  const vv = []
+  ps.forEach(p => p.verts.forEach(v => vv.push(v)))
+  vv.sort((a, b) => (b[1] - a[1]) || (a[0] - b[0]))
+  const map = new Map(), marcos = []
+  let nn = 0
+  for (const v of vv) { const k = marcoKey(v); if (!map.has(k)) { map.set(k, ++nn); marcos.push({ n: nn, x: v[0], y: v[1], uso: 0 }) } }
+  ps.forEach(p => new Set(p.verts.map(v => map.get(marcoKey(v)))).forEach(n => { const m = marcos[n - 1]; if (m) m.uso++ }))
+  return { marcos, map }
 }
 
 export function lotMemorial(lot, { loteamento = '—', municipio = '—', modelo = modeloAlegrete() } = {}) {

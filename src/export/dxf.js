@@ -73,9 +73,9 @@ export function buildMarcosDxf(state, { marcos = true, rotulo = true, azimute = 
   p(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 0, 'ENDSEC')
   p(0, 'SECTION', 2, 'TABLES')
   p(0, 'TABLE', 2, 'LTYPE', 70, 1, 0, 'LTYPE', 2, 'CONTINUOUS', 70, 0, 3, 'Solid line', 72, 65, 73, 0, 40, '0.0', 0, 'ENDTAB')
-  p(0, 'TABLE', 2, 'LAYER', 70, 7)
+  p(0, 'TABLE', 2, 'LAYER', 70, 9)
   const layer = (name, color) => p(0, 'LAYER', 2, name, 70, 0, 62, color, 6, 'CONTINUOUS')
-  layer('0', 7); layer('LOTE', 3); layer('AREA', 5); layer('MARCOS', 1); layer('ROTULO', 7); layer('AZIMUTE', 2); layer('COTA', 4)
+  layer('0', 7); layer('LOTE', 3); layer('AREA', 5); layer('MARCOS', 1); layer('MARCOS-LOTE', 1); layer('MARCOS-QUADRA', 2); layer('ROTULO', 7); layer('AZIMUTE', 2); layer('COTA', 4)
   p(0, 'ENDTAB')
   p(0, 'TABLE', 2, 'STYLE', 70, 1, 0, 'STYLE', 2, 'STANDARD', 70, 0, 40, '0.0', 41, '1.0', 50, '0.0', 71, 0, 42, '2.5', 3, 'txt', 4, '', 0, 'ENDTAB')
   p(0, 'ENDSEC')
@@ -89,8 +89,9 @@ export function buildMarcosDxf(state, { marcos = true, rotulo = true, azimute = 
   for (const ar of state.areaObjs || []) poly(ar.verts, ar.bulges, 'AREA')
   const h = altext(state)
   if (marcos) for (const m of (state.marcos || [])) {
-    p(0, 'POINT', 8, 'MARCOS', 10, f(m.x), 20, f(m.y), 30, '0')
-    p(0, 'TEXT', 8, 'MARCOS', 10, f(m.x + h * 0.3), 20, f(m.y + h * 0.3), 30, '0', 40, f(h), 1, String(m.n), 7, 'STANDARD')
+    const ly = m.layer || 'MARCOS'
+    p(0, 'POINT', 8, ly, 10, f(m.x), 20, f(m.y), 30, '0')
+    p(0, 'TEXT', 8, ly, 10, f(m.x + h * 0.3), 20, f(m.y + h * 0.3), 30, '0', 40, f(h), 1, String(m.n), 7, 'STANDARD')
   }
   const txt = lb => p(0, 'TEXT', 8, lyrOf(lb.kind), 10, f(lb.x), 20, f(lb.y), 30, '0', 40, f(ALT[lb.kind] || 0.8), 1, lb.text, 50, f(lb.ang), 72, 1, 11, f(lb.x), 21, f(lb.y), 31, '0', 7, 'STANDARD')
   if (rotulo || azimute || cota) {
@@ -125,8 +126,9 @@ export function buildPlantaMarcosDxf(original, state, { marcos = true, rotulo = 
   const ent = []
   const push = (...a) => { for (const x of a) ent.push(String(x)) }
   if (marcos) for (const m of (state.marcos || [])) {
-    push(0, 'POINT', 5, hx(), 330, '1F', 100, 'AcDbEntity', 8, 'MARCOS', 100, 'AcDbPoint', 10, f(m.x), 20, f(m.y), 30, '0.0')
-    push(0, 'TEXT', 5, hx(), 330, '1F', 100, 'AcDbEntity', 8, 'MARCOS', 100, 'AcDbText', 10, f(m.x + H * 0.3), 20, f(m.y + H * 0.3), 30, '0.0', 40, f(H), 1, String(m.n), 50, '0.0', 100, 'AcDbText')
+    const ly = m.layer || 'MARCOS'
+    push(0, 'POINT', 5, hx(), 330, '1F', 100, 'AcDbEntity', 8, ly, 100, 'AcDbPoint', 10, f(m.x), 20, f(m.y), 30, '0.0')
+    push(0, 'TEXT', 5, hx(), 330, '1F', 100, 'AcDbEntity', 8, ly, 100, 'AcDbText', 10, f(m.x + H * 0.3), 20, f(m.y + H * 0.3), 30, '0.0', 40, f(H), 1, String(m.n), 50, '0.0', 100, 'AcDbText')
   }
   const txt = lb => push(0, 'TEXT', 5, hx(), 330, '1F', 100, 'AcDbEntity', 8, lyrOf(lb.kind), 100, 'AcDbText', 10, f(lb.x), 20, f(lb.y), 30, '0.0', 40, f(ALT[lb.kind] || 0.8), 1, lb.text, 50, f(lb.ang), 72, 1, 11, f(lb.x), 21, f(lb.y), 31, '0.0', 100, 'AcDbText', 73, 0)
   if (rotulo || azimute || cota) {

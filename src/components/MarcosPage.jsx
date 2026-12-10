@@ -1,45 +1,89 @@
 import { useState, useEffect, useMemo } from 'react'
 import { nb } from '../engine/extenso.js'
-import { detectQuadraMarcos, fmtQuadra } from '../engine/loteamento.js'
+import { detectQuadraMarcos, detectPlantas, numeraMarcosDe, regionHas, fmtQuadra } from '../engine/loteamento.js'
 import { exportMarcosDxf, exportPlantaMarcosDxf } from '../export/dxf.js'
 import Viewer from './Viewer.jsx'
 
+const cen = verts => { let x = 0, y = 0; for (const v of verts) { x += v[0]; y += v[1] } return [x / verts.length, y / verts.length] }
+
 export default function MarcosPage({ state, numeracao, setNumeracao, loteamento = 'loteamento', dxfRaw = '', onClose }) {
+  const [erro, setErro] = useState('')
+
+  // ——— detecta as plantas (cópias) no MESMO DXF ———
+  const plantas = useMemo(() => (state ? detectPlantas(state.sources) : []), [state])
+  const duas = plantas.length >= 2
+  const plLabel = p => `Planta ${p.id + 1}` + (plantas.length === 2 ? (p.id === 0 ? ' (esquerda)' : ' (direita)') : '')
+
+  // =====================================================================================
+  // MODO "2 PLANTAS": pontos dos LOTES numa planta, pontos das QUADRAS/RUAS na outra — tudo junto
+  // =====================================================================================
+  const [plLotes, setPlLotes] = useState(0)
+  const [plQuad, setPlQuad] = useState(1)
+  useEffect(() => {
+    if (!duas || !state) return
+    const lotsIn = pl => (state.lots || []).filter(l => { const c = cen(l.verts); return regionHas(pl.bbox, c[0], c[1]) }).length
+    const porLote = [...plantas].sort((a, b) => lotsIn(b) - lotsIn(a))
+    const lp = porLote[0]?.id ?? 0
+    const qp = (plantas.find(p => p.id !== lp)?.id) ?? (lp === 0 ? 1 : 0)
+    setPlLotes(lp); setPlQuad(qp)
+  }, [duas, plantas, state]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const boxOf = id => plantas.find(p => p.id === id)?.bbox || null
+  const duasRes = useMemo(() => {
+    if (!duas || !state) return null
+    const lot = numeraMarcosDe(state.lots, boxOf(plLotes)).marcos.map(m => ({ ...m, layer: 'MARCOS-LOTE', tipo: 'lote' }))
+    const quad = detectQuadraMarcos(state.model, state.sources, { region: boxOf(plQuad) }).marcos.map(m => ({ ...m, layer: 'MARCOS-QUADRA', tipo: 'quadra' }))
+    return { lot, quad, all: [...lot, ...quad] }
+  }, [duas, state, plLotes, plQuad]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function exportarDuas() {
+    setErro('')
+    try {
+      const st = { ...state, lots: [], areaObjs: [], marcos: duasRes.all }
+      const nome = loteamento + ' - marcos (2 plantas)'
+      const opts = { marcos: true, rotulo: false, azimute: false, cota: false }
+      if (dxfRaw) exportPlantaMarcosDxf(dxfRaw, st, nome, opts)
+      else exportMarcosDxf(st, nome, opts)
+    } catch (e) { setErro('Falha ao exportar: ' + e.message); console.error(e) }
+  }
+  function exportarDuasCSV() {
+    const head = ['Tipo', 'Marco', 'Norte (Y)', 'Este (X)']
+    const linhas = [head, ...duasRes.all.map(m => [m.tipo === 'lote' ? 'Lote' : 'Quadra/Rua', m.n, nb(m.y, 3), nb(m.x, 3)])]
+    const csv = '﻿' + linhas.map(l => l.join(';')).join('\r\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob)
+    a.download = 'marcos-2-plantas.csv'; a.click(); URL.revokeObjectURL(a.href)
+  }
+
+  // =====================================================================================
+  // MODO 1 PLANTA (arquivo com uma cópia só): LOTES ou QUADRAS, como antes
+  // =====================================================================================
   const gerado = numeracao === 'gerar' && state?.marcos
   const marcos = state?.marcos || []
-  // o que incluir no DXF (independentes). Marcos (pontos) exigem a numeração gerada.
-  // rótulo (nº+área) desmarcado por padrão: a maioria das plantas JÁ tem o nº do lote e a área
-  // desenhados — ligar isso em cima duplicaria (marque só em planta sem rótulo).
   const [inc, setInc] = useState({ marcos: true, rotulo: false, azimute: false, cota: false })
-  const [erro, setErro] = useState('')
   const nadaSelecionado = !inc.marcos && !inc.rotulo && !inc.azimute && !inc.cota
-
-  // ——— marcos de QUADRA (numeração própria, independente dos lotes) ———
   const [alvo, setAlvo] = useState('lotes')          // 'lotes' | 'quadras'
   const [porQuadra, setPorQuadra] = useState(false)  // false = contínua 1..N; true = reinicia por quadra
   const qres = useMemo(
-    () => (alvo === 'quadras' && state) ? detectQuadraMarcos(state.model, state.sources, { porQuadra }) : null,
-    [alvo, porQuadra, state]
+    () => (!duas && alvo === 'quadras' && state) ? detectQuadraMarcos(state.model, state.sources, { porQuadra }) : null,
+    [duas, alvo, porQuadra, state]
   )
   const qMarcos = qres?.marcos || []
 
   function toggle(key) {
     const next = { ...inc, [key]: !inc[key] }
     setInc(next)
-    // ao pedir marcos, garante a numeração gerada (os pontos só existem nesse modo)
     if (key === 'marcos' && next.marcos && alvo === 'lotes' && numeracao !== 'gerar') setNumeracao('gerar')
   }
-  // garante que os pontos de LOTE existam quando "Marcos" está marcado (mesmo sem clicar Gerar 1…N)
   useEffect(() => {
-    if (inc.marcos && state && alvo === 'lotes' && numeracao !== 'gerar') setNumeracao('gerar')
-  }, [inc.marcos, state, alvo]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (!duas && inc.marcos && state && alvo === 'lotes' && numeracao !== 'gerar') setNumeracao('gerar')
+  }, [inc.marcos, state, alvo, duas]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function exportarDXF() {
     setErro('')
     const opts = { marcos: inc.marcos, rotulo: inc.rotulo, azimute: inc.azimute, cota: inc.cota }
     try {
       if (alvo === 'quadras') {
-        // estado sintético: sem lotes, as QUADRAS entram como "áreas" (p/ rótulo/azimute/cota) e os marcos são os de quadra
         const qstate = {
           ...state, lots: [],
           areaObjs: (qres?.quadras || []).map(q => ({ name: q.nome ? ('QUADRA ' + fmtQuadra(q.nome)) : 'QUADRA', verts: q.verts, bulges: q.bulges })),
@@ -75,9 +119,48 @@ export default function MarcosPage({ state, numeracao, setNumeracao, loteamento 
         <div className="sec-title">Marcos &amp; exportação do DXF</div>
         {!state ? (
           <p className="mp-hint">Abra um DXF primeiro (no memorial) para numerar os marcos e exportar.</p>
-        ) : (
+        ) : duas ? (
+          // ============ MODO 2 PLANTAS ============
           <>
-            {/* 0. O que numerar: LOTES ou QUADRAS (numerações diferentes) */}
+            <div className="mp-block">
+              <div className="mp-flabel">Duas plantas no mesmo arquivo</div>
+              <p className="mp-hint">Achei <b>{plantas.length} plantas</b> neste DXF. Escolha em qual vão os pontos dos <b>lotes</b> e em qual vão os das <b>quadras/ruas</b> — assim os números não ficam um por cima do outro.</p>
+
+              <div className="mp-flabel" style={{ marginTop: 10 }}>Pontos dos LOTES na:</div>
+              <div className="mp-modes">
+                {plantas.map(p => (
+                  <button key={p.id} className={'btn sm' + (plLotes === p.id ? ' primary' : '')} onClick={() => setPlLotes(p.id)}>{plLabel(p)}</button>
+                ))}
+              </div>
+
+              <div className="mp-flabel" style={{ marginTop: 10 }}>Pontos das QUADRAS/RUAS na:</div>
+              <div className="mp-modes">
+                {plantas.map(p => (
+                  <button key={p.id} className={'btn sm' + (plQuad === p.id ? ' primary' : '')} onClick={() => setPlQuad(p.id)}>{plLabel(p)}</button>
+                ))}
+              </div>
+
+              {plLotes === plQuad && <p className="mp-hint2" style={{ color: 'var(--danger)' }}>Escolha plantas <b>diferentes</b> — senão os pontos ficam um sobre o outro (que é o que queremos evitar).</p>}
+
+              {duasRes && (
+                <div className="mp-kpis" style={{ marginTop: 10 }}>
+                  <div className="kpi"><div className="v">{duasRes.lot.length}</div><div className="l">Marcos de lote</div></div>
+                  <div className="kpi"><div className="v">{duasRes.quad.length}</div><div className="l">Marcos quadra/rua</div></div>
+                </div>
+              )}
+            </div>
+
+            <div className="mp-block">
+              <div className="mp-flabel">Baixar</div>
+              <button className="btn sm primary mp-exp" disabled={!duasRes || plLotes === plQuad} onClick={exportarDuas}>⬇ Exportar DXF (as 2 plantas numeradas)</button>
+              <button className="btn sm" onClick={exportarDuasCSV} disabled={!duasRes}>⬇ Coordenadas (CSV)</button>
+              {erro && <p className="mp-hint2" style={{ color: 'var(--danger)' }}>{erro}</p>}
+              <p className="mp-hint2">Só <b>adiciona</b> os pontos na sua planta original — não desloca nem mexe no que já está desenhado. Lotes na camada <b>MARCOS-LOTE</b>, quadras/ruas na <b>MARCOS-QUADRA</b>.</p>
+            </div>
+          </>
+        ) : (
+          // ============ MODO 1 PLANTA ============
+          <>
             <div className="mp-block">
               <div className="mp-flabel">O que numerar</div>
               <div className="mp-modes">
@@ -88,46 +171,39 @@ export default function MarcosPage({ state, numeracao, setNumeracao, loteamento 
             </div>
 
             {alvo === 'lotes' ? (
-              <>
-                {/* 1. Numeração dos marcos de LOTE */}
-                <div className="mp-block">
-                  <div className="mp-flabel">Numeração dos marcos</div>
-                  <div className="mp-modes">
-                    <button className={'btn sm' + (numeracao === 'gerar' ? ' primary' : '')} onClick={() => setNumeracao('gerar')}>Gerar 1…N</button>
-                    <button className={'btn sm' + (numeracao === 'dxf' ? ' primary' : '')} onClick={() => setNumeracao('dxf')}>Usar os do desenho</button>
-                  </div>
-                  <p className="mp-hint">“Gerar 1…N” numera os pontos de forma contínua, lote a lote no sentido horário a partir da frente; cantos compartilhados recebem o <b>mesmo número</b>.</p>
-                  {gerado && (
-                    <div className="mp-kpis">
-                      <div className="kpi"><div className="v">{marcos.length}</div><div className="l">Marcos</div></div>
-                      <div className="kpi"><div className="v">{marcos.filter(m => m.uso >= 2).length}</div><div className="l">Compartilhados</div></div>
-                    </div>
-                  )}
+              <div className="mp-block">
+                <div className="mp-flabel">Numeração dos marcos</div>
+                <div className="mp-modes">
+                  <button className={'btn sm' + (numeracao === 'gerar' ? ' primary' : '')} onClick={() => setNumeracao('gerar')}>Gerar 1…N</button>
+                  <button className={'btn sm' + (numeracao === 'dxf' ? ' primary' : '')} onClick={() => setNumeracao('dxf')}>Usar os do desenho</button>
                 </div>
-              </>
+                <p className="mp-hint">“Gerar 1…N” numera os pontos de forma contínua, lote a lote no sentido horário a partir da frente; cantos compartilhados recebem o <b>mesmo número</b>.</p>
+                {gerado && (
+                  <div className="mp-kpis">
+                    <div className="kpi"><div className="v">{marcos.length}</div><div className="l">Marcos</div></div>
+                    <div className="kpi"><div className="v">{marcos.filter(m => m.uso >= 2).length}</div><div className="l">Compartilhados</div></div>
+                  </div>
+                )}
+              </div>
             ) : (
-              <>
-                {/* 1q. Numeração dos marcos de QUADRA */}
-                <div className="mp-block">
-                  <div className="mp-flabel">Numeração das quadras</div>
-                  <div className="mp-modes">
-                    <button className={'btn sm' + (!porQuadra ? ' primary' : '')} onClick={() => setPorQuadra(false)}>Contínua 1…N</button>
-                    <button className={'btn sm' + (porQuadra ? ' primary' : '')} onClick={() => setPorQuadra(true)}>Reinicia por quadra</button>
-                  </div>
-                  <p className="mp-hint">“Contínua” numera 1…N as esquinas de <b>todas</b> as quadras (canto compartilhado = mesmo nº). “Reinicia por quadra” começa do 1 em cada quadra.</p>
-                  {prontoQuadras ? (
-                    <div className="mp-kpis">
-                      <div className="kpi"><div className="v">{qres.quadras.length}</div><div className="l">Quadras</div></div>
-                      <div className="kpi"><div className="v">{qMarcos.length}</div><div className="l">Marcos</div></div>
-                    </div>
-                  ) : (
-                    <p className="mp-hint2" style={{ color: 'var(--danger)' }}>Nenhuma quadra fechada encontrada no desenho. Cada quadra precisa ser uma polilinha fechada (camada de quadra), com o texto “QUADRA X” dentro.</p>
-                  )}
+              <div className="mp-block">
+                <div className="mp-flabel">Numeração das quadras</div>
+                <div className="mp-modes">
+                  <button className={'btn sm' + (!porQuadra ? ' primary' : '')} onClick={() => setPorQuadra(false)}>Contínua 1…N</button>
+                  <button className={'btn sm' + (porQuadra ? ' primary' : '')} onClick={() => setPorQuadra(true)}>Reinicia por quadra</button>
                 </div>
-              </>
+                <p className="mp-hint">“Contínua” numera 1…N as esquinas de <b>todas</b> as quadras (canto compartilhado = mesmo nº). “Reinicia por quadra” começa do 1 em cada quadra.</p>
+                {prontoQuadras ? (
+                  <div className="mp-kpis">
+                    <div className="kpi"><div className="v">{qres.quadras.length}</div><div className="l">Quadras</div></div>
+                    <div className="kpi"><div className="v">{qMarcos.length}</div><div className="l">Marcos</div></div>
+                  </div>
+                ) : (
+                  <p className="mp-hint2" style={{ color: 'var(--danger)' }}>Nenhuma quadra fechada encontrada no desenho. Cada quadra precisa ser uma polilinha fechada (camada de quadra), com o texto “QUADRA X” dentro.</p>
+                )}
+              </div>
             )}
 
-            {/* 2. Exportar DXF — o que incluir (independentes, cada um em sua camada) */}
             <div className="mp-block">
               <div className="mp-flabel">Exportar DXF — o que incluir</div>
               <label className={'mp-chk' + (inc.marcos ? ' on' : '')}>
@@ -158,36 +234,51 @@ export default function MarcosPage({ state, numeracao, setNumeracao, loteamento 
 
       <div className="mp-main">
         {!state ? <div className="detail-empty">Nenhum desenho aberto.</div>
-          : alvo === 'quadras' ? (
-            !prontoQuadras ? <div className="detail-empty">Nenhuma <b>quadra fechada</b> encontrada. As quadras precisam ser polilinha fechada com o texto “QUADRA X” dentro.</div>
-              : <>
-                <Viewer model={state.model} marcos={qMarcos} />
-                <div className="mp-tblwrap">
-                  <table>
-                    <thead><tr><th>Marco</th>{porQuadra && <th>Quadra</th>}<th className="num">Norte (Y)</th><th className="num">Este (X)</th>{!porQuadra && <th className="num">Quadras</th>}</tr></thead>
-                    <tbody>
-                      {qMarcos.map((m, i) => (
-                        <tr key={i}><td className="v">{m.n}</td>{porQuadra && <td>{m.quadra ? fmtQuadra(m.quadra) : '—'}</td>}<td className="num">{nb(m.y, 3)}</td><td className="num">{nb(m.x, 3)}</td>{!porQuadra && <td className="num">{m.uso}</td>}</tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
+          : duas ? (
+            <>
+              <Viewer model={state.model} marcos={duasRes?.all || []} />
+              <div className="mp-tblwrap">
+                <table>
+                  <thead><tr><th>Tipo</th><th>Marco</th><th className="num">Norte (Y)</th><th className="num">Este (X)</th></tr></thead>
+                  <tbody>
+                    {(duasRes?.all || []).map((m, i) => (
+                      <tr key={i}><td>{m.tipo === 'lote' ? 'Lote' : 'Quadra/Rua'}</td><td className="v">{m.n}</td><td className="num">{nb(m.y, 3)}</td><td className="num">{nb(m.x, 3)}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )
-            : !gerado ? <div className="detail-empty">Clique em <b>“Gerar 1…N”</b> para numerar e visualizar os marcos do desenho.<br />Azimute e cota podem ser exportados mesmo sem gerar os pontos.</div>
-              : <>
-                <Viewer model={state.model} marcos={marcos} />
-                <div className="mp-tblwrap">
-                  <table>
-                    <thead><tr><th>Marco</th><th className="num">Norte (Y)</th><th className="num">Este (X)</th><th className="num">Lotes</th></tr></thead>
-                    <tbody>
-                      {marcos.map(m => (
-                        <tr key={m.n}><td className="v">{m.n}</td><td className="num">{nb(m.y, 3)}</td><td className="num">{nb(m.x, 3)}</td><td className="num">{m.uso}</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>}
+            : alvo === 'quadras' ? (
+              !prontoQuadras ? <div className="detail-empty">Nenhuma <b>quadra fechada</b> encontrada. As quadras precisam ser polilinha fechada com o texto “QUADRA X” dentro.</div>
+                : <>
+                  <Viewer model={state.model} marcos={qMarcos} />
+                  <div className="mp-tblwrap">
+                    <table>
+                      <thead><tr><th>Marco</th>{porQuadra && <th>Quadra</th>}<th className="num">Norte (Y)</th><th className="num">Este (X)</th>{!porQuadra && <th className="num">Quadras</th>}</tr></thead>
+                      <tbody>
+                        {qMarcos.map((m, i) => (
+                          <tr key={i}><td className="v">{m.n}</td>{porQuadra && <td>{m.quadra ? fmtQuadra(m.quadra) : '—'}</td>}<td className="num">{nb(m.y, 3)}</td><td className="num">{nb(m.x, 3)}</td>{!porQuadra && <td className="num">{m.uso}</td>}</tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+            )
+              : !gerado ? <div className="detail-empty">Clique em <b>“Gerar 1…N”</b> para numerar e visualizar os marcos do desenho.<br />Azimute e cota podem ser exportados mesmo sem gerar os pontos.</div>
+                : <>
+                  <Viewer model={state.model} marcos={marcos} />
+                  <div className="mp-tblwrap">
+                    <table>
+                      <thead><tr><th>Marco</th><th className="num">Norte (Y)</th><th className="num">Este (X)</th><th className="num">Lotes</th></tr></thead>
+                      <tbody>
+                        {marcos.map(m => (
+                          <tr key={m.n}><td className="v">{m.n}</td><td className="num">{nb(m.y, 3)}</td><td className="num">{nb(m.x, 3)}</td><td className="num">{m.uso}</td></tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>}
       </div>
     </div>
   )
