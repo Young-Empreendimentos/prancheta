@@ -635,13 +635,15 @@ export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resoluti
 // serve p/ a planta que tem só as quadras fechadas (os pontos de quadra são uma numeração PRÓPRIA, diferente
 // da dos lotes). porQuadra=false: contínua 1..N em todas as quadras (canto compartilhado = mesmo nº);
 // porQuadra=true: cada quadra reinicia em 1. Devolve as quadras (com seus marcos) + a lista plana de marcos.
-export function detectQuadraMarcos(model, sources, { porQuadra = false } = {}) {
+export function detectQuadraMarcos(model, sources, { porQuadra = false, region = null } = {}) {
   const texts = sources.texts || []
   const temQ = /QUADRA|QUARTEIR/i
   const isQuadraLayer = L => /quadra|quarteir/i.test(L) && !/text|txt|cota|rotul|label|\barea\b|área|passeio|limite|\bvia\b/i.test(L)
   // 1) polígonos de quadra por CAMADA; se nenhum, polígonos que CONTÊM um texto "QUADRA X" dentro
   let polys = (sources.polys || []).filter(p => isQuadraLayer(p.layer || '') && areaWithArcs(p.verts, p.bulges || []) > 50)
   if (!polys.length) polys = (sources.polys || []).filter(p => areaWithArcs(p.verts, p.bulges || []) > 50 && texts.some(t => temQ.test(t.text) && pip([t.x, t.y], p.verts)))
+  // região (uma das plantas): só as quadras cujo centro cai dentro do retângulo — numera 1..N limpo naquela planta
+  if (region) polys = polys.filter(p => { const c = centroid(p.verts); return c[0] >= region[0] - 1 && c[0] <= region[2] + 1 && c[1] >= region[1] - 1 && c[1] <= region[3] + 1 })
   // 2) dedup de polígonos coincidentes (mesmo centro+área) — tira o esquema de rótulo antigo sobreposto ao novo
   const uniq = []
   polys.forEach(p => {
@@ -675,6 +677,33 @@ export function detectQuadraMarcos(model, sources, { porQuadra = false } = {}) {
     })
   }
   return { quadras: quadras.map(q => ({ nome: q.nome, verts: q.verts, bulges: q.bulges, marcos: q.marcos })), marcos, marcosMap }
+}
+
+// ——— detecta as "plantas" (cópias do loteamento) dentro do MESMO DXF ———
+// Agrupa os polígonos por LACUNA grande no espaço (X = lado a lado; senão Y = empilhadas). Cada grupo é
+// uma planta. Retorna [{id, bbox:[x0,y0,x1,y1], cx, cy, n}], ordenadas esquerda→direita. Serve p/ a pessoa
+// pôr os marcos dos LOTES numa planta e os das QUADRAS/RUAS noutra, sem os números ficarem um por cima do outro.
+export function regionHas([x0, y0, x1, y1], x, y) { return x >= x0 - 1 && x <= x1 + 1 && y >= y0 - 1 && y <= y1 + 1 }
+export function detectPlantas(sources) {
+  const polys = (sources.polys || []).filter(p => p.verts && p.verts.length >= 3)
+  const bboxOf = g => { let x0 = 1 / 0, y0 = 1 / 0, x1 = -1 / 0, y1 = -1 / 0; for (const it of g) for (const v of it.p.verts) { if (v[0] < x0) x0 = v[0]; if (v[1] < y0) y0 = v[1]; if (v[0] > x1) x1 = v[0]; if (v[1] > y1) y1 = v[1] } return [x0, y0, x1, y1] }
+  const mk = groups => groups.filter(g => g.length).map((g, i) => { const bb = bboxOf(g); return { id: i, bbox: bb, cx: (bb[0] + bb[2]) / 2, cy: (bb[1] + bb[3]) / 2, n: g.length } })
+  if (polys.length < 2) return mk([polys.map(p => ({ p, c: centroid(p.verts) }))])
+  const items = polys.map(p => ({ p, c: centroid(p.verts) }))
+  let X0 = 1 / 0, Y0 = 1 / 0, X1 = -1 / 0, Y1 = -1 / 0
+  for (const it of items) { if (it.c[0] < X0) X0 = it.c[0]; if (it.c[0] > X1) X1 = it.c[0]; if (it.c[1] < Y0) Y0 = it.c[1]; if (it.c[1] > Y1) Y1 = it.c[1] }
+  const clusterBy = ax => {
+    const span = (ax ? Y1 - Y0 : X1 - X0) || 1
+    const s = [...items].sort((a, b) => a.c[ax] - b.c[ax])
+    const gr = []; let cur = [s[0]]
+    for (let i = 1; i < s.length; i++) { const g = s[i].c[ax] - s[i - 1].c[ax]; if (g > span * 0.18 && g > 50) { gr.push(cur); cur = [s[i]] } else cur.push(s[i]) }
+    gr.push(cur); return gr
+  }
+  let groups = clusterBy(0)                      // tenta X (lado a lado)
+  if (groups.length < 2) groups = clusterBy(1)   // senão Y (uma em cima da outra)
+  const out = mk(groups)
+  out.sort((a, b) => (a.cx - b.cx) || (b.cy - a.cy))
+  return out.map((p, i) => ({ ...p, id: i }))
 }
 
 export function lotMemorial(lot, { loteamento = '—', municipio = '—', modelo = modeloAlegrete() } = {}) {

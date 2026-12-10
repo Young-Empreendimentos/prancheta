@@ -71,11 +71,10 @@ function Workspace({ session }) {
     const el = document.documentElement; if (n === 'dark') el.dataset.theme = 'dark'; else delete el.dataset.theme
     try { localStorage.setItem('prancheta-theme', n) } catch { /* ignora */ }
   }
-  // monta o estado a partir do DXF principal (lotes) + opcional DXF complementar (ruas/áreas), juntando-os (alinha pela gleba)
-  function montarEstado(mainRaw, extraRaw, { resolutions: res = {}, numeracao: num = 'dxf', quadraRenames: qr = {}, alinhar = false } = {}) {
+  // monta o estado a partir do DXF (um único arquivo — as 2 plantas, quando houver, vivem no mesmo DXF)
+  function montarEstado(mainRaw, _extraRaw, { resolutions: res = {}, numeracao: num = 'dxf', quadraRenames: qr = {} } = {}) {
     const model = parseDXF(mainRaw)
-    let sources = collectSources(model)
-    if (extraRaw) { try { sources = mergeSources(sources, collectSources(parseDXF(extraRaw)), { alinhar }) } catch { /* DXF extra inválido: ignora */ } }
+    const sources = collectSources(model)
     return buildLoteamento(model, sources, { resolutions: res, numeracao: num, quadraRenames: qr })
   }
 
@@ -145,29 +144,6 @@ function Workspace({ session }) {
       const id = await criarProjeto({ nome, dxfRaw: raw, arquivo: f.name, dados: {} })
       setProjetoId(id); setState(st); setResolutions({}); setGlebaConf({}); setQuadraRenames({}); setFileName(f.name); setSel(-1); setDxfRaw(raw); setNumeracaoState('dxf'); setTextos({}); setDxfExtraRaw(''); setDxfExtraPath(''); setDxfExtraName(''); setJuntarAlinhar(false); setView('memorial'); setSalvo(true)
     } catch (err) { setErro('Falha ao criar o projeto: ' + err.message) } finally { setAbrindo('') }
-  }
-
-  // junta um DXF COMPLEMENTAR (ruas/áreas desenhadas à parte) ao projeto — alinha pela gleba e redesenha
-  async function onJuntarExtra(e) {
-    const f = e.target.files[0]; if (!f) return
-    e.target.value = ''; setErro('')
-    try {
-      if (/\.dwg$/i.test(f.name)) { setErro('Arquivo .dwg não é lido — exporte como .dxf no AutoCAD.'); return }
-      const raw = decodeDXF(await f.arrayBuffer())
-      const st = montarEstado(dxfRaw, raw, { resolutions, numeracao, quadraRenames, alinhar: juntarAlinhar })
-      const path = await anexarDxfExtra(projetoId, raw)
-      setDxfExtraRaw(raw); setDxfExtraPath(path); setDxfExtraName(f.name); setState(st)
-    } catch (err) { setErro('Falha ao juntar o DXF: ' + err.message) }
-  }
-  async function onRemoverExtra() {
-    try { if (dxfExtraPath) await removerDxfExtra(dxfExtraPath) } catch { /* ignora */ }
-    setDxfExtraRaw(''); setDxfExtraPath(''); setDxfExtraName(''); setJuntarAlinhar(false)
-    setState(montarEstado(dxfRaw, '', { resolutions, numeracao, quadraRenames }))
-  }
-  // alterna entre "lado a lado" (não sobrepõe) e "sobrepor pela gleba", e redesenha
-  function alternarAlinhar(val) {
-    setJuntarAlinhar(val)
-    if (dxfRaw) setState(montarEstado(dxfRaw, dxfExtraRaw, { resolutions, numeracao, quadraRenames, alinhar: val }))
   }
 
   function resolveSide(sk, kind, val) {
@@ -283,19 +259,6 @@ function Workspace({ session }) {
           <aside className="panel">
             <div className="ptop">
               <div className="fileline"><span className="dot" /> {fileName}</div>
-              <div className="extraline">
-                {dxfExtraName
-                  ? <><span className="dot ok" /> ruas: <b>{dxfExtraName}</b> <button className="linkbtn" onClick={onRemoverExtra} title="Remover o DXF complementar">remover</button></>
-                  : <label className="linkbtn" title="Juntar um DXF com as ruas/áreas desenhadas num arquivo à parte">+ juntar DXF de ruas/áreas<input type="file" accept=".dxf" hidden onChange={onJuntarExtra} /></label>}
-              </div>
-              {dxfExtraName && (
-                <div className="extraline" style={{ marginTop: 2 }}>
-                  <span className="snav-label" style={{ marginRight: 4 }}>Posição:</span>
-                  <button className={'linkbtn' + (!juntarAlinhar ? ' on' : '')} style={{ fontWeight: !juntarAlinhar ? 700 : 400 }} onClick={() => alternarAlinhar(false)} title="Mantém a planta extra no lugar original — os números não ficam por cima dos lotes">lado a lado</button>
-                  <span style={{ opacity: .4, margin: '0 6px' }}>·</span>
-                  <button className={'linkbtn' + (juntarAlinhar ? ' on' : '')} style={{ fontWeight: juntarAlinhar ? 700 : 400 }} onClick={() => alternarAlinhar(true)} title="Sobrepõe a planta extra em cima dos lotes (alinha pela gleba)">sobrepor</button>
-                </div>
-              )}
               <div className="kpis">
                 <div className="kpi"><div className="v">{state.lots.length}</div><div className="l">Lotes</div></div>
                 <div className="kpi"><div className="v">{quadro ? nb(quadro.lotes, 0) : '—'} <small>m²</small></div><div className="l">Área lotes</div></div>
