@@ -7,6 +7,32 @@ import {
 import { areaExtenso, distExtenso, nb } from './extenso.js'
 import { modeloAlegrete, render } from '../models/modelo.js'
 
+// ——— rótulos do DXF: limpeza de texto e formatação de quadra ———
+// remove códigos de controle (tab ^I, ^J, ^M…) e formatação MTEXT que vêm COLADOS no texto da planta; sem isso
+// o rótulo "^I^I^IQUADRA E" não casa com /^QUADRA/ e a quadra é lida errado (vira auto-numeração 1, 2, 3…).
+function cleanLabel(s) {
+  if (s == null) return ''
+  return String(s)
+    .replace(/\^[@-_]/g, ' ')              // controle codificado em caret (^I=tab, ^J, ^M, ^@…)
+    .replace(/[\x00-\x1f]/g, ' ')          // controle de verdade
+    .replace(/\\P|\\~/gi, ' ')             // MTEXT: quebra de parágrafo / espaço fixo
+    .replace(/\\[A-Za-z][^;\\]*;/g, ' ')   // MTEXT: códigos inline que terminam em ; (\A1; \fArial…; \C3; \H0.7x;)
+    .replace(/\\[LlOoKkXx]/g, '')          // MTEXT: liga/desliga sem ;
+    .replace(/[{}]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+// formata o nome da quadra: número com 2 dígitos (04); letra como está (E, I2). NÃO paddar letra (padStart viraria "0E").
+export function fmtQuadra(q) {
+  const s = String(q == null ? '' : q).trim()
+  return /^\d+$/.test(s) ? s.padStart(2, '0') : s.toUpperCase()
+}
+// chave estável de um lote (pelo centro, arredondado a 1 m) p/ guardar a correção de quadra que sobrevive ao reparse.
+export function lotKey(lot) {
+  const c = centroid(lot.verts)
+  return Math.round(c[0] * 10) + '_' + Math.round(c[1] * 10)   // ~decímetro: estável no reparse, sem colidir lotes vizinhos
+}
+
 // cláusula de medida (azimute / rumo / ambos / arco) conforme o modelo. perim=true usa o arco de perímetro
 // (quarteirão/rua/área): no condomínio, esse arco NÃO leva "e raio de ..." (como no memorial dos quarteirões).
 function medida(modelo, sd, perim) {
@@ -55,7 +81,7 @@ export function collectSources(model) {
       if (vs.length > 1 && keyPt(vs[0]) === keyPt(vs[vs.length - 1])) { vs = vs.slice(0, -1); bg = bg.slice(0, -1) }
       while (bg.length < vs.length) bg.push(0)
       polys.push({ layer: e.layer, verts: vs, bulges: bg, src })
-    } else if (e.type === 'text' && e.text) { const p = tf(e.x, e.y); texts.push({ x: p[0], y: p[1], text: e.text, layer: e.layer }) }
+    } else if (e.type === 'text' && e.text) { const tt = cleanLabel(e.text); if (tt) { const p = tf(e.x, e.y); texts.push({ x: p[0], y: p[1], text: tt, layer: e.layer }) } }
   }
   for (const e of model.entities) {
     if (e.type === 'insert') { const b = model.blocks[e.name]; if (b) { const tf = insertTf(e, id, model.blocks); for (const be of b.entities) push(be, tf, e.name) } else push(e, id, 'top') }
@@ -255,22 +281,61 @@ function normVia(raw) {
   return pfx + ' ' + nome
 }
 
-// detecta QUADRAS por POLÍGONO: quando há polígonos numa camada "QUADRA" com texto "QUADRA X" dentro
-// (ex.: Cruz Alta, quarteirões A..I-2), atribui cada lote à quadra que o contém. Retorna as quadras (p/ o memorial).
+// família da camada (token de letras inicial): "Y- Quadra" -> "Y", "ARQ-QUADRAS" -> "ARQ". Usada p/ casar o
+// polígono de quadra com o TEXTO da quadra da mesma família (evita misturar o esquema antigo com o novo).
+function layerFam(L) { return (String(L).match(/[A-Za-z]+/) || [''])[0].toUpperCase() }
+// extrai o identificador da quadra de um texto "QUADRA E", "QUADRA 04 A: 7312,14m²" -> "E", "04".
+function quadraIdOf(text) {
+  return cleanLabel(text).replace(/^(QUADRA|QUARTEIR[ÃA]O)\s*/i, '').replace(/\s+A\s*[:=].*$/i, '').replace(/\s*[:=].*$/, '').trim()
+}
+
+// detecta QUADRAS por POLÍGONO do PROJETO: escolhe a camada de polígono de quadra que melhor PARTICIONA os lotes
+// (cada lote cai em 1 polígono), agrupa os lotes por polígono e nomeia cada grupo pelo texto "QUADRA X" que cai
+// nele — preferindo a mesma família de camada (polígono "Y- Quadra" ↔ texto "Y -Texto Quadrass"), ignorando o
+// esquema antigo. Determinístico. Grava lot.quadra e devolve os grupos (p/ o memorial). Null se não for confiável.
 function detectQuadrasPoly(lots, sources, texts) {
-  const qpolys = sources.polys.filter(p => /quadra/i.test(p.layer))
-  if (!qpolys.length) return null
-  const qtxt = texts.filter(t => /^QUADRA\b/i.test(t.text) || /^QUARTEIR/i.test(t.text))
+  const byLayer = {}
+  for (const p of sources.polys) {
+    if (!/quadra|quarteir/i.test(p.layer)) continue
+    if (/text|txt|cota|rotul|label|\bvia\b|passeio|area|área/i.test(p.layer)) continue    // só o POLÍGONO, não texto/cota/área
+    ;(byLayer[p.layer] = byLayer[p.layer] || []).push(p)
+  }
+  if (!Object.keys(byLayer).length) return null
   const cents = lots.map(l => centroid(l.verts))
-  const quadras = qpolys.map(p => {
-    const lbl = qtxt.find(t => pip([t.x, t.y], p.verts))
-    return { verts: p.verts, bulges: p.bulges || [], nome: lbl ? lbl.text.replace(/^(QUADRA|QUARTEIR[ÃA]O)\s*/i, '').trim() : null }
-  }).filter(q => q.nome)
-  if (!quadras.length) return null
-  const assign = cents.map(c => { const q = quadras.find(q => pip(c, q.verts)); return q ? q.nome : null })
-  if (assign.filter(Boolean).length <= lots.length * 0.5) return null   // cobre menos da metade → não usa (não muta)
-  lots.forEach((l, i) => { if (assign[i]) l.quadra = assign[i] })
-  return quadras
+  // camada cujos polígonos cobrem MAIS lotes (cada lote dentro de 1 polígono)
+  let bestL = null, bestCov = -1, bestAssign = null
+  for (const L of Object.keys(byLayer)) {
+    const ps = byLayer[L]
+    const assign = cents.map(c => { let gi = -1; for (let k = 0; k < ps.length; k++) if (pip(c, ps[k].verts)) gi = k; return gi })
+    const cov = assign.filter(a => a >= 0).length
+    if (cov > bestCov) { bestCov = cov; bestL = L; bestAssign = assign }
+  }
+  if (!bestL || bestCov <= lots.length * 0.5) return null
+  const ps = byLayer[bestL], fam = layerFam(bestL)
+  const qtexts = texts.filter(t => /quadra|quarteir/i.test(t.text)).map(t => ({ id: quadraIdOf(t.text), x: t.x, y: t.y, fam: layerFam(t.layer) })).filter(t => t.id)
+  const groups = ps.map((p, gi) => ({ gi, p, idxs: [] }))
+  bestAssign.forEach((a, i) => { if (a >= 0) groups[a].idxs.push(i) })
+  const live = groups.filter(g => g.idxs.length)
+  // nomeia cada grupo: texto DENTRO do polígono (preferindo mesma família e mais perto do centro do grupo); senão o mais próximo
+  const score = (t, gc) => (t.fam === fam ? 0 : 1e6) + Math.hypot(t.x - gc[0], t.y - gc[1])
+  live.forEach(g => {
+    g.gc = [g.idxs.reduce((s, i) => s + cents[i][0], 0) / g.idxs.length, g.idxs.reduce((s, i) => s + cents[i][1], 0) / g.idxs.length]
+    const inside = qtexts.filter(t => pip([t.x, t.y], g.p.verts))
+    const pool = inside.length ? inside : qtexts
+    let best = null, bs = Infinity
+    for (const t of pool) { const s = score(t, g.gc); if (s < bs) { bs = s; best = t } }
+    g.name = best ? best.id : null
+    g.dist = best ? Math.hypot(best.x - g.gc[0], best.y - g.gc[1]) : Infinity
+  })
+  // nome repetido fica com o grupo mais próximo; os outros recebem sequência (A,B,… ou 1,2,…) ainda não usada
+  const taken = new Set()
+  live.filter(g => g.name).sort((a, b) => a.dist - b.dist).forEach(g => { if (taken.has(g.name)) g.name = null; else taken.add(g.name) })
+  const numeric = taken.size > 0 && [...taken].every(n => /^\d+$/.test(n))
+  let sn = 0, sa = 64
+  const nextName = () => { let v; if (numeric) { do { v = String(++sn) } while (taken.has(v)) } else { do { v = String.fromCharCode(++sa) } while (taken.has(v)) } taken.add(v); return v }
+  live.sort((a, b) => (b.gc[1] - a.gc[1]) || (a.gc[0] - b.gc[0])).forEach(g => { if (!g.name) g.name = nextName() })
+  live.forEach(g => g.idxs.forEach(i => { lots[i].quadra = g.name }))
+  return live.map(g => ({ nome: 'Quadra ' + fmtQuadra(g.name), verts: g.p.verts, bulges: g.p.bulges || [] }))
 }
 
 // detecta QUADRAS quando o bloco não traz o nome: agrupa lotes por vizinhança (quem divide divisa =
@@ -335,7 +400,7 @@ function detectLotLayer(sources, labels) {
   return 'LOTE'
 }
 
-export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resolutions = {}, numeracao = 'dxf' } = {}) {
+export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resolutions = {}, numeracao = 'dxf', quadraRenames = {} } = {}) {
   const texts = sources.texts
   const numTexts = texts.filter(t => /^\d{1,4}$/.test(t.text))
   const ruaObjs = texts.map(t => { const n = normVia(t.text); return n ? { name: n, x: t.x, y: t.y } : null }).filter(Boolean)
@@ -501,21 +566,27 @@ export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resoluti
     if (lot.area < 1) iss.push('área quase zero')
     lot.issues = iss; lot.warn = lot.pend > 0 || iss.length > 0
   })
-  // quadra quando o bloco não trouxe o nome (maioria '?'): 1º por POLÍGONO+texto "QUADRA X" (Cruz Alta),
-  // 2º por VIZINHANÇA (Guaíba). Reordena por quadra (natural: A<B<I1<I2 ou 1<2<10) e depois número.
+  // quadra quando o bloco não trouxe o nome (maioria '?'): 1º por POLÍGONO de quadra do projeto (agrupa + nomeia
+  // pelo texto "QUADRA X", ignorando os tabs e o esquema antigo), 2º por VIZINHANÇA (Guaíba).
   let quadraObjs = null
   if (lots.filter(l => l.quadra === '?').length > lots.length * 0.5) {
     quadraObjs = detectQuadrasPoly(lots, sources, texts)
     if (!quadraObjs) detectQuadras(lots, texts)
-    lots.sort((a, b) => String(a.quadra).localeCompare(String(b.quadra), 'pt', { numeric: true }) || (parseInt(a.num) || 0) - (parseInt(b.num) || 0))
   }
+  // guarda a quadra AUTOMÁTICA (quadraAuto = chave p/ a correção) e aplica as correções do operador por lote,
+  // que valem tanto na tela quanto no Word (pois mudam lot.quadra, a única fonte usada adiante). Depois reordena.
+  lots.forEach(l => { l.quadraAuto = l.quadra })
+  if (quadraRenames && Object.keys(quadraRenames).length) {
+    lots.forEach(l => { const nv = quadraRenames[lotKey(l)]; if (nv != null && String(nv).trim() !== '') l.quadra = String(nv).trim() })
+  }
+  lots.sort((a, b) => String(a.quadra).localeCompare(String(b.quadra), 'pt', { numeric: true }) || (parseInt(a.num) || 0) - (parseInt(b.num) || 0))
 
   const byQ = {}; lots.forEach(l => { (byQ[l.quadra] = byQ[l.quadra] || []).push(l) })
 
   // quarteirões p/ o memorial de condomínio: o contorno de cada quadra é a UNIÃO dos seus lotes (não o
   // polígono "QUADRA" desenhado, que é impreciso). Assim TODAS as quadras entram, com a área privativa correta.
   quadraPolis = Object.keys(byQ).filter(q => q && q !== '?').sort((a, b) => String(a).localeCompare(String(b), 'pt', { numeric: true }))
-    .map(q => { const o = quadraOutline(byQ[q]); return o ? { nome: 'Quadra ' + q, verts: o.verts, bulges: o.bulges } : null })
+    .map(q => { const o = quadraOutline(byQ[q]); return o ? { nome: 'Quadra ' + fmtQuadra(q), verts: o.verts, bulges: o.bulges } : null })
     .filter(Boolean)
 
   Object.values(byQ).forEach(arr => { const a = arr.map(l => l.area).sort((x, y) => x - y); const med = a[Math.floor(a.length / 2)] || 0; arr.forEach(l => { if (med > 0 && (l.area < med * 0.4 || l.area > med * 2.5)) { l.issues.push('área destoa da quadra'); l.warn = true } }) })
@@ -563,7 +634,7 @@ export function lotMemorial(lot, { loteamento = '—', municipio = '—', modelo
   const fracao = lot.fracaoIdeal != null ? (cond ? nb(lot.fracaoIdeal, 4) : nb(lot.fracaoIdeal * 100, 4) + '%') : '—'
   const areaComum = lot.areaComum || 0, areaTotal = lot.areaTotal || lot.area
   let s = render(d.cabecalho, {
-    unidade, num: lot.num, loteamento, municipio, quadra: String(lot.quadra).padStart(2, '0'), sentido: d.sentido,
+    unidade, num: lot.num, loteamento, municipio, quadra: fmtQuadra(lot.quadra), sentido: d.sentido,
     priv: nb(lot.area, 2), privExt: areaExtenso(lot.area), comum: nb(areaComum, 2), comumExt: areaExtenso(areaComum),
     total: nb(areaTotal, 2), totalExt: areaExtenso(areaTotal), fracao,
     area: nb(lot.area, 2), extenso: areaExtenso(lot.area),              // área do lote (SAP usa no cabeçalho)
@@ -640,7 +711,7 @@ export function areaMemorial(ar, state, { loteamento = '—', municipio = '—',
   for (let i = 0; i < vs.length; i++) {
     const j = (i + 1) % vs.length, o = confront(vs[i], vs[j], ar, state.allSides), bl = bg[i] || 0, ai = arcInfo(vs[i], vs[j], bl)
     let cf
-    if (o && o.lot) cf = render(d.conf.lote, { c: 'Lote ' + o.lot.num + (o.lot.quadra !== '?' ? (' (Quadra ' + String(o.lot.quadra).padStart(2, '0') + ')') : '') })
+    if (o && o.lot) cf = render(d.conf.lote, { c: 'Lote ' + o.lot.num + (o.lot.quadra !== '?' ? (' (Quadra ' + fmtQuadra(o.lot.quadra) + ')') : '') })
     else if (o && o.area) cf = render(d.conf.area, { c: titleArea(o.area.name) })
     else { const r = guessStreet(vs[i], vs[j], C, state.ruaObjs); cf = r ? render(d.conf.rua, { c: r }) : render(d.conf.perimetro, { c: '[a definir]' }) }
     const sd = { az: azimuth(vs[i], vs[j]), dist: dist(vs[i], vs[j]), arc: ai }

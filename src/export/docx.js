@@ -3,7 +3,7 @@ import {
   Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
   WidthType, AlignmentType, BorderStyle,
 } from 'docx'
-import { lotMemorial, computeQuadroAreas, buildGleba, glebaMemorial, areaMemorial, ruasMemoriais, condominioSecoes } from '../engine/loteamento.js'
+import { lotMemorial, computeQuadroAreas, buildGleba, glebaMemorial, areaMemorial, ruasMemoriais, condominioSecoes, fmtQuadra } from '../engine/loteamento.js'
 import { nb, areaExtenso } from '../engine/extenso.js'
 import { modeloAlegrete, render } from '../models/modelo.js'
 
@@ -66,7 +66,7 @@ function fracoesTable(state, fmt) {
   const border = { style: BorderStyle.SINGLE, size: 4, color: '999999' }
   const borders = { top: border, bottom: border, left: border, right: border, insideHorizontal: border, insideVertical: border }
   const rows = [new TableRow({ tableHeader: true, children: [cell('Unidade', fmt, { bold: true }), cell('Quadra', fmt, { bold: true }), cell('Área privativa (m²)', fmt, { bold: true, align: AlignmentType.RIGHT }), cell('Fração ideal', fmt, { bold: true, align: AlignmentType.RIGHT })] })]
-  for (const l of state.lots) rows.push(new TableRow({ children: [cell(String(l.num), fmt, { w: 20 }), cell(String(l.quadra).padStart(2, '0'), fmt, { w: 18 }), cell(nb(l.area, 2), fmt, { align: AlignmentType.RIGHT, w: 32 }), cell(nb((l.fracaoIdeal || 0) * 100, 4) + '%', fmt, { align: AlignmentType.RIGHT, w: 30 })] }))
+  for (const l of state.lots) rows.push(new TableRow({ children: [cell(String(l.num), fmt, { w: 20 }), cell(fmtQuadra(l.quadra), fmt, { w: 18 }), cell(nb(l.area, 2), fmt, { align: AlignmentType.RIGHT, w: 32 }), cell(nb((l.fracaoIdeal || 0) * 100, 4) + '%', fmt, { align: AlignmentType.RIGHT, w: 30 })] }))
   return new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, borders, rows })
 }
 
@@ -98,7 +98,7 @@ export function buildMemoriaisDoc(state, opts) {
     if (sec.lotes) {
       children.push(quadraHead('4. DESCRIÇÃO DOS LOTES', fmt))
       let curQ = null
-      for (const lot of state.lots) { if (lot.quadra !== curQ) { curQ = lot.quadra; children.push(quadraHead('QUADRA ' + curQ, fmt)) } children.push(memorialPar(txt('lote:' + lot.quadra + '-' + lot.num, lotMemorial(lot, mopts)), fmt)) }
+      for (const lot of state.lots) { if (lot.quadra !== curQ) { curQ = lot.quadra; children.push(quadraHead('QUADRA ' + fmtQuadra(curQ), fmt)) } children.push(memorialPar(txt('lote:' + lot.quadra + '-' + lot.num, lotMemorial(lot, mopts)), fmt)) }
     }
     const cidade = (municipio.split('/')[0] || municipio).trim()
     children.push(new Paragraph({ spacing: { before: 360 }, children: [new TextRun({ text: `${cidade}, ${dd.data || '[data]'}.`, font: fmt.font, size: fmt.size })] }))
@@ -123,7 +123,7 @@ export function buildMemoriaisDoc(state, opts) {
       children.push(new Paragraph({ spacing: { before: 120 }, children: [] }))
       children.push(quadraHead('MEMORIAIS DOS LOTES', fmt))
       let curQ = null
-      for (const lot of state.lots) { if (lot.quadra !== curQ) { curQ = lot.quadra; children.push(quadraHead('Quadra ' + String(curQ).padStart(2, '0'), fmt)) } children.push(memorialPar(txt('lote:' + lot.quadra + '-' + lot.num, lotMemorial(lot, mopts)), fmt)) }
+      for (const lot of state.lots) { if (lot.quadra !== curQ) { curQ = lot.quadra; children.push(quadraHead('Quadra ' + fmtQuadra(curQ), fmt)) } children.push(memorialPar(txt('lote:' + lot.quadra + '-' + lot.num, lotMemorial(lot, mopts)), fmt)) }
     }
   }
 

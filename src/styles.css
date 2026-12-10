@@ -196,7 +196,9 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-ui);
 .viewer-btn:hover{background:var(--accent);border-color:var(--accent)}
 .viewer-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:199}
 .viewer.viewer-max{position:fixed;inset:3vh 3vw;height:auto;min-height:0;width:auto;margin:0;z-index:200;resize:none;box-shadow:0 24px 90px rgba(0,0,0,.6)}
-.dhead .lt{font-family:var(--font-mono);font-size:17px;font-weight:680;letter-spacing:-.01em}
+.dhead .lt{font-family:var(--font-mono);font-size:17px;font-weight:680;letter-spacing:-.01em;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dhead .lt .qedit{font-family:var(--font-mono);font-size:17px;font-weight:680;width:4.2ch;min-width:4.2ch;text-align:center;text-transform:uppercase;background:var(--elev);color:var(--text);border:1px solid var(--border-strong);border-radius:6px;padding:1px 4px}
+.dhead .lt .qedit:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
 .dhead .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .chip{font-family:var(--font-mono);font-size:11px;padding:3px 8px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--muted);display:inline-flex;gap:5px}
 .chip b{color:var(--text);font-weight:600}

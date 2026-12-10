@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { decodeDXF, parseDXF } from './engine/dxf.js'
-import { collectSources, buildLoteamento, lotMemorial, computeQuadroAreas, mergeSources } from './engine/loteamento.js'
+import { collectSources, buildLoteamento, lotMemorial, computeQuadroAreas, mergeSources, lotKey, fmtQuadra } from './engine/loteamento.js'
 import { nb } from './engine/extenso.js'
 import { toGMS, quadAbbr } from './engine/geometry.js'
 import { exportMemoriaisDocx } from './export/docx.js'
@@ -35,6 +35,7 @@ function Workspace({ session }) {
   const [projetoId, setProjetoId] = useState(null)
   const [resolutions, setResolutions] = useState({})
   const [glebaConf, setGlebaConf] = useState({})
+  const [quadraRenames, setQuadraRenames] = useState({})   // correção da quadra por lote (chave = lotKey → nome); vai pra tela e pro Word
   const [fileName, setFileName] = useState('')
   const [sel, setSel] = useState(-1)
   const [modal, setModal] = useState(null)
@@ -57,7 +58,7 @@ function Workspace({ session }) {
 
   function setNumeracao(mode) {
     setNumeracaoState(mode)
-    setState(s => s ? buildLoteamento(s.model, s.sources, { resolutions, numeracao: mode, lotLayer: s.lotLayer }) : s)
+    setState(s => s ? buildLoteamento(s.model, s.sources, { resolutions, numeracao: mode, lotLayer: s.lotLayer, quadraRenames }) : s)
   }
   // edição manual do texto de uma seção do memorial (val=null descarta a edição e volta ao texto gerado)
   function setTexto(kid, val) { setTextos(t => { const n = { ...t }; if (val == null) delete n[kid]; else n[kid] = val; return n }) }
@@ -69,33 +70,33 @@ function Workspace({ session }) {
     try { localStorage.setItem('prancheta-theme', n) } catch { /* ignora */ }
   }
   // monta o estado a partir do DXF principal (lotes) + opcional DXF complementar (ruas/áreas), juntando-os (alinha pela gleba)
-  function montarEstado(mainRaw, extraRaw, { resolutions: res = {}, numeracao: num = 'dxf' } = {}) {
+  function montarEstado(mainRaw, extraRaw, { resolutions: res = {}, numeracao: num = 'dxf', quadraRenames: qr = {} } = {}) {
     const model = parseDXF(mainRaw)
     let sources = collectSources(model)
     if (extraRaw) { try { sources = mergeSources(sources, collectSources(parseDXF(extraRaw))) } catch { /* DXF extra inválido: ignora */ } }
-    return buildLoteamento(model, sources, { resolutions: res, numeracao: num })
+    return buildLoteamento(model, sources, { resolutions: res, numeracao: num, quadraRenames: qr })
   }
 
   // AUTO-SAVE na nuvem: toda edição do projeto aberto vai sendo salva (debounce). Espelho síncrono
   // em localStorage por projeto garante que nada se perde nem se fechar a aba no meio.
   useEffect(() => {
     if (!projetoId || !dxfRaw) return
-    const dados = { resolutions, glebaConf, numeracao, modeloId, sel, textos, dxfExtraPath, dxfExtraName }
+    const dados = { resolutions, glebaConf, quadraRenames, numeracao, modeloId, sel, textos, dxfExtraPath, dxfExtraName }
     try { localStorage.setItem('prancheta-proj-' + projetoId, JSON.stringify(dados)) } catch { /* ignora */ }
     setSalvo(false)
     const t = setTimeout(() => { salvarProjeto(projetoId, { dados }).then(() => setSalvo(true)).catch(() => { }) }, 600)
     return () => clearTimeout(t)
-  }, [projetoId, dxfRaw, resolutions, glebaConf, numeracao, modeloId, sel, textos, dxfExtraPath, dxfExtraName])
+  }, [projetoId, dxfRaw, resolutions, glebaConf, quadraRenames, numeracao, modeloId, sel, textos, dxfExtraPath, dxfExtraName])
   // flush ao trocar de aba / fechar
   useEffect(() => {
-    const flush = () => { if (projetoId && dxfRaw) salvarProjeto(projetoId, { dados: { resolutions, glebaConf, numeracao, modeloId, sel, textos, dxfExtraPath, dxfExtraName } }).catch(() => { }) }
+    const flush = () => { if (projetoId && dxfRaw) salvarProjeto(projetoId, { dados: { resolutions, glebaConf, quadraRenames, numeracao, modeloId, sel, textos, dxfExtraPath, dxfExtraName } }).catch(() => { }) }
     const onVis = () => { if (document.visibilityState === 'hidden') flush() }
     document.addEventListener('visibilitychange', onVis)
     return () => document.removeEventListener('visibilitychange', onVis)
-  }, [projetoId, dxfRaw, resolutions, glebaConf, numeracao, modeloId, sel, textos, dxfExtraPath, dxfExtraName])
+  }, [projetoId, dxfRaw, resolutions, glebaConf, quadraRenames, numeracao, modeloId, sel, textos, dxfExtraPath, dxfExtraName])
 
   function limparAberto() {
-    setState(null); setProjetoId(null); setResolutions({}); setGlebaConf({}); setDxfRaw(''); setFileName(''); setSel(-1); setNumeracaoState('dxf'); setModal(null); setTextos({}); setDxfExtraRaw(''); setDxfExtraPath(''); setDxfExtraName('')
+    setState(null); setProjetoId(null); setResolutions({}); setGlebaConf({}); setQuadraRenames({}); setDxfRaw(''); setFileName(''); setSel(-1); setNumeracaoState('dxf'); setModal(null); setTextos({}); setDxfExtraRaw(''); setDxfExtraPath(''); setDxfExtraName('')
   }
   function voltarProjetos() { limparAberto(); setView('projetos'); setErro('') }
 
@@ -106,8 +107,8 @@ function Workspace({ session }) {
       const proj = await carregarProjeto(p.id)
       if (!proj.dxfRaw) { setErro('Projeto sem DXF salvo.'); return }
       const dados = proj.dados || {}
-      const st = montarEstado(proj.dxfRaw, proj.dxfExtraRaw, { resolutions: dados.resolutions || {}, numeracao: dados.numeracao || 'dxf' })
-      setProjetoId(p.id); setState(st); setResolutions(dados.resolutions || {}); setGlebaConf(dados.glebaConf || {})
+      const st = montarEstado(proj.dxfRaw, proj.dxfExtraRaw, { resolutions: dados.resolutions || {}, numeracao: dados.numeracao || 'dxf', quadraRenames: dados.quadraRenames || {} })
+      setProjetoId(p.id); setState(st); setResolutions(dados.resolutions || {}); setGlebaConf(dados.glebaConf || {}); setQuadraRenames(dados.quadraRenames || {})
       setNumeracaoState(dados.numeracao || 'dxf'); if (dados.modeloId) setModeloId(dados.modeloId); setTextos(dados.textos || {})
       setDxfExtraRaw(proj.dxfExtraRaw || ''); setDxfExtraPath(dados.dxfExtraPath || ''); setDxfExtraName(dados.dxfExtraName || '')
       setFileName(proj.arquivo || ''); setSel(dados.sel ?? -1); setDxfRaw(proj.dxfRaw); setView('memorial'); setSalvo(true)
@@ -131,7 +132,7 @@ function Workspace({ session }) {
       }
       const nome = f.name.replace(/\.(dxf|txt)$/i, '')
       const id = await criarProjeto({ nome, dxfRaw: raw, arquivo: f.name, dados: {} })
-      setProjetoId(id); setState(st); setResolutions({}); setGlebaConf({}); setFileName(f.name); setSel(-1); setDxfRaw(raw); setNumeracaoState('dxf'); setTextos({}); setDxfExtraRaw(''); setDxfExtraPath(''); setDxfExtraName(''); setView('memorial'); setSalvo(true)
+      setProjetoId(id); setState(st); setResolutions({}); setGlebaConf({}); setQuadraRenames({}); setFileName(f.name); setSel(-1); setDxfRaw(raw); setNumeracaoState('dxf'); setTextos({}); setDxfExtraRaw(''); setDxfExtraPath(''); setDxfExtraName(''); setView('memorial'); setSalvo(true)
     } catch (err) { setErro('Falha ao criar o projeto: ' + err.message) }
   }
 
@@ -142,7 +143,7 @@ function Workspace({ session }) {
     try {
       if (/\.dwg$/i.test(f.name)) { setErro('Arquivo .dwg não é lido — exporte como .dxf no AutoCAD.'); return }
       const raw = decodeDXF(await f.arrayBuffer())
-      const st = montarEstado(dxfRaw, raw, { resolutions, numeracao })
+      const st = montarEstado(dxfRaw, raw, { resolutions, numeracao, quadraRenames })
       const path = await anexarDxfExtra(projetoId, raw)
       setDxfExtraRaw(raw); setDxfExtraPath(path); setDxfExtraName(f.name); setState(st)
     } catch (err) { setErro('Falha ao juntar o DXF: ' + err.message) }
@@ -150,13 +151,26 @@ function Workspace({ session }) {
   async function onRemoverExtra() {
     try { if (dxfExtraPath) await removerDxfExtra(dxfExtraPath) } catch { /* ignora */ }
     setDxfExtraRaw(''); setDxfExtraPath(''); setDxfExtraName('')
-    setState(montarEstado(dxfRaw, '', { resolutions, numeracao }))
+    setState(montarEstado(dxfRaw, '', { resolutions, numeracao, quadraRenames }))
   }
 
   function resolveSide(sk, kind, val) {
     const nr = { ...resolutions }; if (!kind) delete nr[sk]; else nr[sk] = { kind, val }
     setResolutions(nr)
-    setState(s => buildLoteamento(s.model, s.sources, { resolutions: nr, lotLayer: s.lotLayer, numeracao }))
+    setState(s => buildLoteamento(s.model, s.sources, { resolutions: nr, lotLayer: s.lotLayer, numeracao, quadraRenames }))
+  }
+  // corrige o nome da quadra: por padrão aplica à QUADRA TODA (todos os lotes com a mesma quadra automática).
+  // Guarda por lote (lotKey) p/ sobreviver ao reparse; vazio ou = ao automático remove a correção. Vai pro Word.
+  function renomearQuadra(lot, novo, soEsteLote = false) {
+    const bruto = String(novo || '').trim(), nome = fmtQuadra(bruto)        // normaliza ("e"->"E", "4"->"04")
+    const alvo = soEsteLote ? [lot] : state.lots.filter(l => l.quadraAuto === lot.quadraAuto)
+    const nr = { ...quadraRenames }
+    alvo.forEach(l => { const k = lotKey(l); if (!bruto || nome === fmtQuadra(l.quadraAuto)) delete nr[k]; else nr[k] = nome })
+    setQuadraRenames(nr)
+    const st = buildLoteamento(state.model, state.sources, { resolutions, lotLayer: state.lotLayer, numeracao, quadraRenames: nr })
+    setState(st)
+    const k = lotKey(lot); const i = st.lots.findIndex(l => lotKey(l) === k)   // renomear reordena: mantém o mesmo lote em foco
+    if (i >= 0) setSel(i)
   }
   function onSideSelect(sk, v) {
     if (!v) return resolveSide(sk, null)
@@ -268,7 +282,7 @@ function Workspace({ session }) {
             <div className="lot-list">
               {state.lots.map((l, i) => (
                 <button key={i} className={'lot-row' + (i === sel ? ' active' : '')} onClick={() => setSel(i)}>
-                  <span className="lid">Q{String(l.quadra).padStart(2, '0')}·L{String(l.num).padStart(2, '0')}</span>
+                  <span className="lid">Q{fmtQuadra(l.quadra)}·L{String(l.num).padStart(2, '0')}</span>
                   <span className="lsub">{l.verts.length} lados</span>
                   {(l.pend > 0 || l.issues.length > 0) && <span className="flag">▲</span>}
                   <span className="larea">{nb(l.area, 2)} <small>m²</small></span>
@@ -284,7 +298,14 @@ function Workspace({ session }) {
               <div className="detail-body">
                 <Viewer model={state.model} lot={lot} />
                 <div className="dhead">
-                  <div className="lt">LOTE {String(lot.num).padStart(2, '0')} · QUADRA {String(lot.quadra).padStart(2, '0')}</div>
+                  <div className="lt">
+                    LOTE {String(lot.num).padStart(2, '0')} · QUADRA{' '}
+                    <input className="qedit" key={'q' + lot.quadraAuto + '|' + lot.quadra} defaultValue={fmtQuadra(lot.quadra)}
+                      title="Nome da quadra conforme o projeto. Corrige a quadra inteira e vai pro Word."
+                      onKeyDown={e => { if (e.key === 'Enter') e.target.blur() }}
+                      onBlur={e => { if (e.target.value.trim() !== fmtQuadra(lot.quadra)) renomearQuadra(lot, e.target.value) }} />
+                    {quadraRenames[lotKey(lot)] != null && <span className="autotag" title="Quadra corrigida à mão — some se apagar o campo">corrigida</span>}
+                  </div>
                   <div className="chips">
                     <span className="chip">Área <b>{nb(lot.area, 2)} m²</b></span>
                     <span className="chip">Perímetro <b>{nb(lot.perim, 2)} m</b></span>

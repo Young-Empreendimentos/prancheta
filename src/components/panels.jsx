@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { computeQuadroAreas, buildGleba, glebaMemorial, areaMemorial, ruasMemoriais } from '../engine/loteamento.js'
+import { computeQuadroAreas, buildGleba, glebaMemorial, areaMemorial, ruasMemoriais, fmtQuadra } from '../engine/loteamento.js'
 import { areaWithArcs, toGMS } from '../engine/geometry.js'
 import { nb } from '../engine/extenso.js'
 
@@ -115,7 +115,7 @@ export function ConferenciaPanel({ state, onGoLot }) {
   const q = useMemo(() => computeQuadroAreas(state), [state])
   const nIssue = state.lots.filter(l => l.issues.length > 0).length
   const nArc = state.lots.reduce((a, l) => a + l.sides.filter(s => s.arc.arc).length, 0)
-  const byQ = {}; state.lots.forEach(l => { const k = String(l.quadra).padStart(2, '0'); (byQ[k] = byQ[k] || { n: 0, a: 0 }); byQ[k].n++; byQ[k].a += l.area })
+  const byQ = {}; state.lots.forEach(l => { const k = fmtQuadra(l.quadra); (byQ[k] = byQ[k] || { n: 0, a: 0 }); byQ[k].n++; byQ[k].a += l.area })
   const groups = {}; state.lots.forEach((l, i) => l.issues.forEach(iss => { (groups[iss] = groups[iss] || []).push(i) }))
   return (
     <div>
@@ -135,7 +135,7 @@ export function ConferenciaPanel({ state, onGoLot }) {
       {Object.entries(groups).sort((a, b) => b[1].length - a[1].length).map(([iss, arr]) => (
         <div className="issue" key={iss}>
           <div className="issue-h"><span>{iss}</span><span className="issue-n">{arr.length}</span></div>
-          <div className="issue-lots">{arr.slice(0, 60).map(i => <button key={i} className="lotchip" onClick={() => onGoLot(i)}>Q{String(state.lots[i].quadra).padStart(2, '0')}·L{String(state.lots[i].num).padStart(2, '0')}</button>)}</div>
+          <div className="issue-lots">{arr.slice(0, 60).map(i => <button key={i} className="lotchip" onClick={() => onGoLot(i)}>Q{fmtQuadra(state.lots[i].quadra)}·L{String(state.lots[i].num).padStart(2, '0')}</button>)}</div>
         </div>
       ))}
     </div>
