@@ -435,7 +435,12 @@ export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resoluti
       }
     }
   }
-  const texts = sources.texts
+  // camada de CONFRONTANTES (ex.: "Y-Confrontações"/"Y-Confrontante"): textos ali são nomes de vizinhos EXTERNOS
+  // da gleba (ruas e quadras do loteamento vizinho, matrículas, proprietários). Entram SÓ como confrontante e são
+  // TIRADOS da detecção interna — assim "QUADRA 07" do vizinho não vira quadra deste projeto, nem "RUA O" vira rua.
+  const isConfLayer = L => /confronta/i.test(L || '')
+  const confTexts = sources.texts.filter(t => isConfLayer(t.layer))
+  const texts = sources.texts.filter(t => !isConfLayer(t.layer))
   const numTexts = texts.filter(t => /^\d{1,4}$/.test(t.text))
   const ruaObjs = texts.map(t => { const n = normVia(t.text); return n ? { name: n, x: t.x, y: t.y } : null }).filter(Boolean)
   const labels = texts.filter(t => /^LOTE\s*\d+/i.test(t.text))
@@ -557,6 +562,8 @@ export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resoluti
   const vizObjs = texts
     .filter(t => /matr[íi]cul|\bmat\.?\s*n?[ºo.]?\s*\d|\bmatr?[íi]?c?\.?\s*\d{2}/i.test(t.text))
     .map(t => ({ name: t.text.replace(/\s+/g, ' ').trim(), x: t.x, y: t.y }))
+    // + TODOS os textos da camada de confrontantes (vizinhos externos da gleba), usados por proximidade no perímetro
+    .concat(confTexts.map(t => ({ name: t.text.replace(/\s+/g, ' ').trim(), x: t.x, y: t.y })))
 
   lots.forEach(lot => {
     const vs = lot.verts, n = vs.length, bg = lot.bulges
