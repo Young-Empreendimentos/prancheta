@@ -488,11 +488,17 @@ export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resoluti
 
   // áreas públicas (polígonos "ÁREA ..." que NÃO englobam lotes — exclui gleba/quadra)
   const centLots = lots.map(l => centroid(l.verts))
-  const areaObjs = sources.polys.map(p => {
+  // a GLEBA é o maior contorno do desenho; num arquivo com 2 plantas, a gleba da planta de quadras NÃO tem
+  // lote dentro (os lotes estão na outra planta), então o teste de lote não a exclui — exclui pela ÁREA (≈ maior).
+  const maxPolyArea = Math.max(0, ...sources.polys.map(p => areaWithArcs(p.verts, p.bulges || [])))
+  let areaObjs = sources.polys.map(p => {
     const lbl = texts.find(t => pip([t.x, t.y], p.verts) && /(ÁREA|AREA)\s/i.test(t.text)); if (!lbl) return null
     if (centLots.some(c => pip(c, p.verts))) return null
+    if (areaWithArcs(p.verts, p.bulges || []) >= maxPolyArea * 0.9) return null   // é a gleba, não uma área pública
     return { name: lbl.text.replace(/\s+/g, ' ').trim(), verts: p.verts, bulges: p.bulges || [] }
   }).filter(Boolean)
+  // deduplica cópias nas 2 plantas: mesma ÁREA (nome + área ~igual), em qualquer posição → fica uma só
+  { const uu = []; for (const o of areaObjs) { const a = areaWithArcs(o.verts, o.bulges || []); if (uu.some(u => u.name === o.name && Math.abs(u.a - a) < Math.max(1, a * 0.02))) continue; uu.push({ name: o.name, a, o }) } areaObjs = uu.map(u => u.o) }
 
   // polígonos NOMEADOS p/ o memorial de condomínio: quarteirões (camada QUADRA) e ruas (camada RUAS).
   // deduplica por nome (contorno + hachura da mesma via/quadra) mantendo o de maior área.
