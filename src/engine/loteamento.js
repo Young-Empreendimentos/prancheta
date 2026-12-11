@@ -420,6 +420,21 @@ function detectLotLayer(sources, labels) {
 }
 
 export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resolutions = {}, numeracao = 'dxf', quadraRenames = {} } = {}) {
+  const _fullSources = sources   // arquivo inteiro — fica no estado p/ os MARCOS (que usam as 2 plantas)
+  // Arquivo com 2+ plantas (cópias lado a lado): o MEMORIAL usa só UMA planta — a mais completa (mais rótulos de
+  // lote) — senão descreveria lotes/ruas/áreas em dobro. Os marcos continuam com o arquivo inteiro (state.sources).
+  {
+    const P = detectPlantas(sources)
+    if (P.length >= 2) {
+      const score = pl => sources.texts.filter(t => /^LOTE\s*\d+/i.test(t.text || '') && regionHas(pl.bbox, t.x, t.y)).length
+      const best = P.slice().sort((a, b) => score(b) - score(a))[0]
+      sources = {
+        ...sources,
+        polys: sources.polys.filter(p => { const c = centroid(p.verts); return regionHas(best.bbox, c[0], c[1]) }),
+        texts: sources.texts.filter(t => regionHas(best.bbox, t.x, t.y)),
+      }
+    }
+  }
   const texts = sources.texts
   const numTexts = texts.filter(t => /^\d{1,4}$/.test(t.text))
   const ruaObjs = texts.map(t => { const n = normVia(t.text); return n ? { name: n, x: t.x, y: t.y } : null }).filter(Boolean)
@@ -650,7 +665,7 @@ export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resoluti
     }
   }
 
-  return { model, sources, lots, areaObjs, ruaObjs, vizObjs, streets, textosLivres, quadraObjs, quadraPolis, ruaPolis, glebaEdges, allSides, numTexts, lotLayer, numeracao, marcosMap, marcos, pubMarcosMap, pubMarcos }
+  return { model, sources: _fullSources, memSources: sources, lots, areaObjs, ruaObjs, vizObjs, streets, textosLivres, quadraObjs, quadraPolis, ruaPolis, glebaEdges, allSides, numTexts, lotLayer, numeracao, marcosMap, marcos, pubMarcosMap, pubMarcos }
 }
 
 // ——— MARCOS DE QUADRA (independente de LOTE) ———
