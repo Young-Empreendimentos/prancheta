@@ -511,7 +511,7 @@ export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resoluti
   const areaVset = new Set(areaObjs.map(a => a.verts))
   let ruaPolis = dedupNome(sources.polys.filter(p => {
     if (p.layer === lotLayer || areaVset.has(p.verts)) return false
-    if (areaWithArcs(p.verts, p.bulges || []) < 30) return false
+    if (areaWithArcs(p.verts, p.bulges || []) < 150) return false       // uma rua de verdade tem centenas de m²; descarta caixinhas de rótulo/símbolo
     if (lotCs.some(c => pip(c, p.verts))) return false                  // contém lote ⇒ quadra/gleba, não rua
     if (/rua|vi[áa]rio|arruament/i.test(p.layer)) return true           // camada de via
     return texts.some(t => normVia(t.text) && pip([t.x, t.y], p.verts)) // ou tem nome de via DENTRO (qualquer camada)
