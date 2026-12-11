@@ -652,13 +652,20 @@ export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resoluti
 // serve p/ a planta que tem só as quadras fechadas (os pontos de quadra são uma numeração PRÓPRIA, diferente
 // da dos lotes). porQuadra=false: contínua 1..N em todas as quadras (canto compartilhado = mesmo nº);
 // porQuadra=true: cada quadra reinicia em 1. Devolve as quadras (com seus marcos) + a lista plana de marcos.
-export function detectQuadraMarcos(model, sources, { porQuadra = false, region = null } = {}) {
+export function detectQuadraMarcos(model, sources, { porQuadra = false, region = null, lots = null } = {}) {
   const texts = sources.texts || []
   const temQ = /QUADRA|QUARTEIR/i
   const isQuadraLayer = L => /quadra|quarteir/i.test(L) && !/text|txt|cota|rotul|label|\barea\b|área|passeio|limite|\bvia\b/i.test(L)
   // 1) polígonos de quadra por CAMADA; se nenhum, polígonos que CONTÊM um texto "QUADRA X" dentro
   let polys = (sources.polys || []).filter(p => isQuadraLayer(p.layer || '') && areaWithArcs(p.verts, p.bulges || []) > 50)
   if (!polys.length) polys = (sources.polys || []).filter(p => areaWithArcs(p.verts, p.bulges || []) > 50 && texts.some(t => temQ.test(t.text) && pip([t.x, t.y], p.verts)))
+  // QUADRA REAL: com os LOTES conhecidos, descarta as sobras da camada (pedaços sem lote). Uma quadra vale se
+  // CONTÉM lote (planta dos lotes) OU se a ÁREA casa com a de uma quadra real (planta das quadras, cópia sem lote).
+  const lotCs = (lots || []).map(l => centroid(l.verts))
+  if (lotCs.length) {
+    const realAreas = polys.filter(p => lotCs.some(c => pip(c, p.verts))).map(p => areaWithArcs(p.verts, p.bulges || []))
+    if (realAreas.length) polys = polys.filter(p => lotCs.some(c => pip(c, p.verts)) || (() => { const a = areaWithArcs(p.verts, p.bulges || []); return realAreas.some(ra => Math.abs(a - ra) < Math.max(5, ra * 0.03)) })())
+  }
   // região (uma das plantas): só as quadras cujo centro cai dentro do retângulo — numera 1..N limpo naquela planta
   if (region) polys = polys.filter(p => { const c = centroid(p.verts); return c[0] >= region[0] - 1 && c[0] <= region[2] + 1 && c[1] >= region[1] - 1 && c[1] <= region[3] + 1 })
   // 2) dedup de polígonos coincidentes (mesmo centro+área) — tira o esquema de rótulo antigo sobreposto ao novo
@@ -746,13 +753,29 @@ export function overlayPlantas(sources, A, B) {
 
 // marcos "públicos" (QUADRAS + RUAS + ÁREAS) de uma região: numera os cantos de TODO contorno fechado que
 // tenha um rótulo de rua/quadra/área DENTRO. Pega as ruas labeladas (RUA X-1…), não só as quadras.
-export function detectPublicMarcos(sources, region = null) {
+export function detectPublicMarcos(sources, region = null, lots = null) {
   const texts = sources.texts || []
   const isPub = /QUADRA|QUARTEIR|\bRUA\b|AVENID|TRAVESSA|\bÁREA\b|\bAREA\b|VERDE|INSTITU|PRA[CÇ]A/i
   const isQuadraLayer = L => /quadra|quarteir/i.test(L) && !/text|txt|cota|rotul|label|\barea\b|área|passeio|limite|\bvia\b/i.test(L)
   const base = (sources.polys || []).filter(p => p.verts && p.verts.length >= 3 && areaWithArcs(p.verts, p.bulges || []) > 20)
-  // 1) contornos na CAMADA de quadra  +  2) qualquer contorno com rótulo de rua/quadra/área DENTRO
-  let polys = base.filter(p => isQuadraLayer(p.layer || '') || texts.some(t => isPub.test(t.text || '') && pip([t.x, t.y], p.verts)))
+  // QUADRA REAL: a camada de quadra traz pedaços que NÃO são quadra (sobras sem lote, 2 esquemas de rótulo).
+  // Quando os LOTES são conhecidos, uma quadra só vale se CONTÉM lote (planta dos lotes) OU se sua ÁREA casa
+  // com a de uma quadra real (planta das quadras/ruas, que é cópia e não tem lote). Sem lotes, mantém tudo.
+  const lotCs = (lots || []).map(l => centroid(l.verts))
+  const realAreas = lotCs.length
+    ? base.filter(p => isQuadraLayer(p.layer || '') && lotCs.some(c => pip(c, p.verts))).map(p => areaWithArcs(p.verts, p.bulges || []))
+    : null
+  const quadraReal = p => {
+    if (!realAreas) return true
+    if (lotCs.some(c => pip(c, p.verts))) return true
+    const a = areaWithArcs(p.verts, p.bulges || [])
+    return realAreas.some(ra => Math.abs(a - ra) < Math.max(5, ra * 0.03))
+  }
+  // 1) contornos na CAMADA de quadra (só os reais)  +  2) qualquer contorno com rótulo de rua/quadra/área DENTRO
+  let polys = base.filter(p => {
+    const labeled = texts.some(t => isPub.test(t.text || '') && pip([t.x, t.y], p.verts))
+    return isQuadraLayer(p.layer || '') ? (quadraReal(p) || labeled) : labeled
+  })
   if (region) polys = polys.filter(p => { const c = centroid(p.verts); return regionHas(region, c[0], c[1]) })
   // dedup de contornos coincidentes (mesmo centro+área) — esquema de rótulo antigo sobreposto ao novo
   const uniq = []
