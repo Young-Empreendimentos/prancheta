@@ -180,7 +180,13 @@ function Workspace({ session }) {
     if (!state) return
     setExporting(true)
     try { await exportMemoriaisDocx(state, { loteamento, municipio, glebaConf, modelo, textos }) }
-    catch (err) { setErro('Falha ao gerar o Word: ' + err.message) }
+    catch (err) {
+      // chunk antigo em cache (deploy novo): recarrega 1x pra pegar a versão nova e tentar de novo
+      if (/dynamically imported module|Importing a module script failed|error loading dynamically/i.test(err.message || '') && !sessionStorage.getItem('chunkReload')) {
+        sessionStorage.setItem('chunkReload', '1'); location.reload(); return
+      }
+      setErro('Falha ao gerar o Word: ' + err.message)
+    }
     setExporting(false)
   }
 
