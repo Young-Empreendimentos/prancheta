@@ -654,8 +654,8 @@ export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resoluti
   const pubMarcosMap = new Map(), pubMarcos = []
   {
     const vv = []
-    for (const p of [...quadraPolis, ...ruaPolis, ...areaObjs]) for (const v of p.verts) vv.push(v)
-    vv.sort((a, b) => (b[1] - a[1]) || (a[0] - b[0]))
+    // cada quadra/rua/área no SENTIDO HORÁRIO (ordemHoraria), não mais em ordem de leitura
+    for (const p of [...quadraPolis, ...ruaPolis, ...areaObjs]) for (const v of ordemHoraria(p)) vv.push(v)
     let nn = 0
     for (const v of vv) { const k = marcoKey(v); if (!pubMarcosMap.has(k)) { pubMarcosMap.set(k, ++nn); pubMarcos.push({ n: nn, x: v[0], y: v[1] }) } }
   }
@@ -823,14 +823,28 @@ export function detectPublicMarcos(sources, region = null, lots = null, lotLayer
   return numeraMarcosDe(uniq.map(u => u.p), null)
 }
 
-// numera 1..N os CANTOS de um conjunto de polígonos (dedup por marcoKey ~2cm), cima→baixo esq→dir,
+// ordem de marcação de UM polígono: SENTIDO HORÁRIO, começando pela FRENTE (lado da rua).
+// Lotes já trazem lot.sides rotacionado p/ a frente e no sentido horário → usa essa ordem direto.
+// Quadras/ruas/áreas (sem sides): orienta horário e começa pelo vértice mais ao Norte (depois Oeste).
+function ordemHoraria(p) {
+  if (p.sides && p.sides.length) return p.sides.map(s => p.verts[s.idx])
+  let vs = p.verts.slice()
+  if (signedArea(vs) > 0) vs = vs.slice().reverse()            // garante sentido horário
+  let si = 0
+  for (let i = 1; i < vs.length; i++) {
+    if (vs[i][1] > vs[si][1] + 1e-9 || (Math.abs(vs[i][1] - vs[si][1]) < 1e-9 && vs[i][0] < vs[si][0])) si = i
+  }
+  return vs.slice(si).concat(vs.slice(0, si))
+}
+
+// numera 1..N os CANTOS de um conjunto de polígonos (dedup por marcoKey ~2cm), andando cada polígono no
+// SENTIDO HORÁRIO a partir da frente/rua (ver ordemHoraria), reaproveitando cantos compartilhados.
 // restrito a uma região (uma das plantas) quando dada. Serve p/ marcar os pontos de LOTES numa planta.
 export function numeraMarcosDe(polys, region = null) {
   let ps = (polys || []).filter(p => p.verts && p.verts.length >= 2)
   if (region) ps = ps.filter(p => { const c = centroid(p.verts); return regionHas(region, c[0], c[1]) })
   const vv = []
-  ps.forEach(p => p.verts.forEach(v => vv.push(v)))
-  vv.sort((a, b) => (b[1] - a[1]) || (a[0] - b[0]))
+  ps.forEach(p => ordemHoraria(p).forEach(v => vv.push(v)))
   const map = new Map(), marcos = []
   let nn = 0
   for (const v of vv) { const k = marcoKey(v); if (!map.has(k)) { map.set(k, ++nn); marcos.push({ n: nn, x: v[0], y: v[1], uso: 0 }) } }
