@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { nb } from '../engine/extenso.js'
-import { detectQuadraMarcos, detectPlantas, numeraMarcosDe, detectPublicMarcos, regionHas, fmtQuadra } from '../engine/loteamento.js'
+import { detectQuadraMarcos, detectPlantas, numeraMarcosDe, detectPublicMarcos, regionHas, fmtQuadra, caixasFundoDe } from '../engine/loteamento.js'
 import { exportMarcosDxf, exportPlantaMarcosDxf } from '../export/dxf.js'
 import Viewer from './Viewer.jsx'
 
@@ -32,7 +32,7 @@ export default function MarcosPage({ state, numeracao, setNumeracao, loteamento 
   const boxOf = id => plantas.find(p => p.id === id)?.bbox || null
   const ambosRes = useMemo(() => {
     if (!state || alvo !== 'ambos') return null
-    const lot = numeraMarcosDe(state.lots, duas ? boxOf(plLotes) : null).marcos.map(m => ({ ...m, layer: 'MARCOS-LOTE', tipo: 'lote' }))
+    const lot = numeraMarcosDe(state.lots, duas ? boxOf(plLotes) : null, caixasFundoDe(state.sources)).marcos.map(m => ({ ...m, layer: 'MARCOS-LOTE', tipo: 'lote' }))
     const quad = detectPublicMarcos(state.sources, duas ? boxOf(plQuad) : null, state.lots, state.lotLayer).marcos.map(m => ({ ...m, layer: 'MARCOS-QUADRA', tipo: 'quadra' }))
     return { lot, quad, all: [...lot, ...quad] }
   }, [state, alvo, duas, plLotes, plQuad]) // eslint-disable-line react-hooks/exhaustive-deps

@@ -651,13 +651,15 @@ export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resoluti
   // NUMERAÇÃO DE MARCOS PÚBLICA: 1..N percorrendo as esquinas de TODAS as quadras, ruas e áreas (NÃO os lotes),
   // canto compartilhado = 1 número, em ordem de leitura (cima→baixo, esq→dir). É a numeração do memorial das
   // ruas e áreas ("inicia no 1 e segue até o fim de todas quadras/ruas; os lotes não entram na contagem").
+  const caixasFundo = caixasFundoDe(sources)   // camada "caixa fundo": vértices dentro são ignorados na numeração
+  const naCaixaFundo = v => caixasFundo.length && caixasFundo.some(b => pip(v, b.verts))
   const pubMarcosMap = new Map(), pubMarcos = []
   {
     const vv = []
     // cada quadra/rua/área no SENTIDO HORÁRIO (ordemHoraria), não mais em ordem de leitura
     for (const p of [...quadraPolis, ...ruaPolis, ...areaObjs]) for (const v of ordemHoraria(p)) vv.push(v)
     let nn = 0
-    for (const v of vv) { const k = marcoKey(v); if (!pubMarcosMap.has(k)) { pubMarcosMap.set(k, ++nn); pubMarcos.push({ n: nn, x: v[0], y: v[1] }) } }
+    for (const v of vv) { if (naCaixaFundo(v)) continue; const k = marcoKey(v); if (!pubMarcosMap.has(k)) { pubMarcosMap.set(k, ++nn); pubMarcos.push({ n: nn, x: v[0], y: v[1] }) } }
   }
 
   // NUMERAÇÃO DE MARCOS: 'gerar' = contínua 1..N, percorrendo lote a lote no sentido horário a partir da
@@ -665,7 +667,7 @@ export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resoluti
   let marcosMap = null, marcos = null
   if (numeracao === 'gerar') {
     marcosMap = new Map(); marcos = []; let nn = 0
-    const assign = v => { const k = marcoKey(v); if (!marcosMap.has(k)) { marcosMap.set(k, ++nn); marcos.push({ n: nn, x: v[0], y: v[1], uso: 0 }) } return marcosMap.get(k) }
+    const assign = v => { if (naCaixaFundo(v)) return undefined; const k = marcoKey(v); if (!marcosMap.has(k)) { marcosMap.set(k, ++nn); marcos.push({ n: nn, x: v[0], y: v[1], uso: 0 }) } return marcosMap.get(k) }
     // SÓ cantos de LOTE (não cria ponto onde não há lote). Cantos compartilhados já entram uma vez.
     for (const lot of lots) for (const s of lot.sides) assign(lot.verts[s.idx])
     // aplica aos lotes (pts e from/to de cada lado) e conta uso
@@ -813,6 +815,16 @@ export function detectPublicMarcos(sources, region = null, lots = null, lotLayer
     return isQuadraLayer(p.layer || '') ? (quadraReal(p) || labeled) : labeled
   })
   if (region) polys = polys.filter(p => { const c = centroid(p.verts); return regionHas(region, c[0], c[1]) })
+  // NÃO numerar a GLEBA / contorno-mãe: é o polígono que ENGLOBA 2+ dos outros candidatos (o perímetro geral
+  // do loteamento passa pelos mesmos cantos das quadras de borda e os numerava em dobro). Quadra/rua/área não
+  // englobam umas às outras, então sobrevivem.
+  {
+    const cents = polys.map(p => centroid(p.verts))
+    polys = polys.filter((p, i) => { let c = 0; for (let j = 0; j < polys.length; j++) if (j !== i && pip(cents[j], p.verts)) { if (++c >= 2) return false } return true })
+  }
+  // CAMADA "caixa fundo": o operador desenha um retângulo nessa camada ao redor do que NÃO quer numerado
+  // (selos, rótulos, legendas). Qualquer vértice dentro de uma dessas caixas é ignorado na numeração.
+  const caixas = caixasFundoDe(sources)
   // dedup de contornos coincidentes (mesmo centro+área) — esquema de rótulo antigo sobreposto ao novo
   const uniq = []
   polys.forEach(p => {
@@ -820,7 +832,12 @@ export function detectPublicMarcos(sources, region = null, lots = null, lotLayer
     if (uniq.some(u => Math.hypot(u.c[0] - c[0], u.c[1] - c[1]) < 1 && Math.abs(u.a - a) < Math.max(1, a * 0.05))) return
     uniq.push({ p, c, a })
   })
-  return numeraMarcosDe(uniq.map(u => u.p), null)
+  return numeraMarcosDe(uniq.map(u => u.p), null, caixas)
+}
+
+// camada "caixa fundo": polígonos que mascaram o que NÃO deve ser numerado (o que cair dentro é ignorado).
+export function caixasFundoDe(sources) {
+  return (sources.polys || []).filter(p => /caixa.*fundo|fundo.*caixa/i.test(p.layer || '') && p.verts && p.verts.length >= 3)
 }
 
 // ordem de marcação de UM polígono: SENTIDO HORÁRIO, começando pela FRENTE (lado da rua).
@@ -840,14 +857,15 @@ function ordemHoraria(p) {
 // numera 1..N os CANTOS de um conjunto de polígonos (dedup por marcoKey ~2cm), andando cada polígono no
 // SENTIDO HORÁRIO a partir da frente/rua (ver ordemHoraria), reaproveitando cantos compartilhados.
 // restrito a uma região (uma das plantas) quando dada. Serve p/ marcar os pontos de LOTES numa planta.
-export function numeraMarcosDe(polys, region = null) {
+export function numeraMarcosDe(polys, region = null, exclBoxes = null) {
   let ps = (polys || []).filter(p => p.verts && p.verts.length >= 2)
   if (region) ps = ps.filter(p => { const c = centroid(p.verts); return regionHas(region, c[0], c[1]) })
   const vv = []
   ps.forEach(p => ordemHoraria(p).forEach(v => vv.push(v)))
+  const naCaixa = v => exclBoxes && exclBoxes.length && exclBoxes.some(b => pip(v, b.verts))   // dentro de "caixa fundo" ⇒ não numera
   const map = new Map(), marcos = []
   let nn = 0
-  for (const v of vv) { const k = marcoKey(v); if (!map.has(k)) { map.set(k, ++nn); marcos.push({ n: nn, x: v[0], y: v[1], uso: 0 }) } }
+  for (const v of vv) { if (naCaixa(v)) continue; const k = marcoKey(v); if (!map.has(k)) { map.set(k, ++nn); marcos.push({ n: nn, x: v[0], y: v[1], uso: 0 }) } }
   ps.forEach(p => new Set(p.verts.map(v => map.get(marcoKey(v)))).forEach(n => { const m = marcos[n - 1]; if (m) m.uso++ }))
   return { marcos, map }
 }
