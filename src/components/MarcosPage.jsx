@@ -65,8 +65,8 @@ export default function MarcosPage({ state, numeracao, setNumeracao, loteamento 
   const nadaSelecionado = !inc.marcos && !inc.rotulo && !inc.azimute && !inc.cota
   const [porQuadra, setPorQuadra] = useState(false)
   const qres = useMemo(
-    () => (alvo === 'quadras' && state) ? detectQuadraMarcos(state.model, state.sources, { porQuadra, lots: state.lots }) : null,
-    [alvo, porQuadra, state]
+    () => (alvo === 'quadras' && state) ? detectQuadraMarcos(state.model, state.sources, { porQuadra, lots: state.lots, region: duas ? boxOf(plQuad) : null }) : null,
+    [alvo, porQuadra, state, duas, plQuad] // eslint-disable-line react-hooks/exhaustive-deps
   )
   const qMarcos = qres?.marcos || []
 
