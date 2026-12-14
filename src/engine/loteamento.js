@@ -531,10 +531,14 @@ export function buildLoteamento(model, sources, { lotLayer: lotLayerIn, resoluti
   const areaVset = new Set(areaObjs.map(a => a.verts))
   let ruaPolis = dedupNome(sources.polys.filter(p => {
     if (p.layer === lotLayer || areaVset.has(p.verts)) return false
-    if (areaWithArcs(p.verts, p.bulges || []) < 150) return false       // uma rua de verdade tem centenas de m²; descarta caixinhas de rótulo/símbolo
     if (lotCs.some(c => pip(c, p.verts))) return false                  // contém lote ⇒ quadra/gleba, não rua
-    if (/rua|vi[áa]rio|arruament/i.test(p.layer)) return true           // camada de via
-    return texts.some(t => normVia(t.text) && pip([t.x, t.y], p.verts)) // ou tem nome de via DENTRO (qualquer camada)
+    const temNome = texts.some(t => normVia(t.text) && pip([t.x, t.y], p.verts))
+    // CAMADA de via: é rua de qualquer tamanho SE for grande (≥150) OU tiver nome dentro — assim as BOCAS DE RUA
+    // curtas (trechos de ~100 m² com "RUA X" dentro) entram, mas selos/símbolos soltos sem nome não viram rua.
+    if (/rua|vi[áa]rio|arruament/i.test(p.layer)) return areaWithArcs(p.verts, p.bulges || []) >= 150 || temNome
+    // fora da camada de via (fallback geométrico): só com nome dentro E ≥150 (descarta caixinha de rótulo)
+    if (areaWithArcs(p.verts, p.bulges || []) < 150) return false
+    return temNome
   }).map(p => {
     const C = centroid(p.verts)
     let t = texts.find(x => normVia(x.text) && pip([x.x, x.y], p.verts))
