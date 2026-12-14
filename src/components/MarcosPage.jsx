@@ -33,7 +33,7 @@ export default function MarcosPage({ state, numeracao, setNumeracao, loteamento 
   const ambosRes = useMemo(() => {
     if (!state || alvo !== 'ambos') return null
     const lot = numeraMarcosDe(state.lots, duas ? boxOf(plLotes) : null).marcos.map(m => ({ ...m, layer: 'MARCOS-LOTE', tipo: 'lote' }))
-    const quad = detectPublicMarcos(state.sources, duas ? boxOf(plQuad) : null, state.lots).marcos.map(m => ({ ...m, layer: 'MARCOS-QUADRA', tipo: 'quadra' }))
+    const quad = detectPublicMarcos(state.sources, duas ? boxOf(plQuad) : null, state.lots, state.lotLayer).marcos.map(m => ({ ...m, layer: 'MARCOS-QUADRA', tipo: 'quadra' }))
     return { lot, quad, all: [...lot, ...quad] }
   }, [state, alvo, duas, plLotes, plQuad]) // eslint-disable-line react-hooks/exhaustive-deps
 

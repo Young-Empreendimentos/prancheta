@@ -785,11 +785,15 @@ export function overlayPlantas(sources, A, B) {
 
 // marcos "públicos" (QUADRAS + RUAS + ÁREAS) de uma região: numera os cantos de TODO contorno fechado que
 // tenha um rótulo de rua/quadra/área DENTRO. Pega as ruas labeladas (RUA X-1…), não só as quadras.
-export function detectPublicMarcos(sources, region = null, lots = null) {
+export function detectPublicMarcos(sources, region = null, lots = null, lotLayer = null) {
   const texts = sources.texts || []
   const isPub = /QUADRA|QUARTEIR|\bRUA\b|AVENID|TRAVESSA|\bÁREA\b|\bAREA\b|VERDE|INSTITU|PRA[CÇ]A/i
   const isQuadraLayer = L => /quadra|quarteir/i.test(L) && !/text|txt|cota|rotul|label|\barea\b|área|passeio|limite|\bvia\b/i.test(L)
-  const base = (sources.polys || []).filter(p => p.verts && p.verts.length >= 3 && areaWithArcs(p.verts, p.bulges || []) > 20)
+  // a CAIXINHA que segura o rótulo "QUADRA X" costuma ser desenhada na camada de LOTE, no MEIO da quadra —
+  // ela tem o texto público dentro e, se entrar, vira 4 marcos no centro do quarteirão. Quadra/rua/área reais
+  // NUNCA ficam na camada de lote, então descarta qualquer polígono dessa camada.
+  const ll = lotLayer || detectLotLayer(sources, texts.filter(t => /^LOTE\s*\d+/i.test(t.text)))
+  const base = (sources.polys || []).filter(p => p.verts && p.verts.length >= 3 && areaWithArcs(p.verts, p.bulges || []) > 20 && (p.layer || '') !== ll)
   // QUADRA REAL: a camada de quadra traz pedaços que NÃO são quadra (sobras sem lote, 2 esquemas de rótulo).
   // Quando os LOTES são conhecidos, uma quadra só vale se CONTÉM lote (planta dos lotes) OU se sua ÁREA casa
   // com a de uma quadra real (planta das quadras/ruas, que é cópia e não tem lote). Sem lotes, mantém tudo.
